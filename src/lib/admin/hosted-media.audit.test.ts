@@ -2,6 +2,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { parse } from 'dotenv'
 import { Client } from 'pg'
+import sharp from 'sharp'
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import { GET as facilitySource, POST as editFacility } from '@/app/api/admin/facilities/[facilityId]/photos/route'
 import { GET as websiteSource, POST as editWebsite } from '@/app/api/admin/website/photos/[scope]/route'
@@ -36,7 +37,7 @@ describe.skipIf(process.env.TARA_MEDIA_AUDIT !== '1')('hosted Website and Facili
   const crop = { rotation: 0, box: { left: 1, top: 1, width: 6, height: 5 } }
 
   beforeAll(async () => {
-    const url = new URL(parse(await readFile('.env')).DATABASE_URL)
+    const url = new URL(process.env.DATABASE_URL ?? parse(await readFile('.env')).DATABASE_URL)
     if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('Expected local PostgreSQL.')
     root = new Client({ connectionString: url.href })
     await root.connect()
@@ -102,6 +103,9 @@ describe.skipIf(process.env.TARA_MEDIA_AUDIT !== '1')('hosted Website and Facili
     const upload = editRequest(entry.path(), initial.revision,
       { operation: 'upload', ...(target && { target }), crop: JSON.stringify(crop), alt: 'Synthetic deployment photo' },
       new File([new Uint8Array(nearLimit)], 'synthetic.png', { type: 'image/png' }))
+    const requestSize = (await upload.clone().arrayBuffer()).byteLength
+    expect(requestSize).toBeGreaterThan(facilityPhotoLimit)
+    expect(requestSize).toBeLessThan(4_500_000)
     session.token = adminToken
     expect((await entry.publish(upload)).status).toBe(200)
     expect(await count()).toBe(before + 2)
@@ -137,10 +141,16 @@ describe.skipIf(process.env.TARA_MEDIA_AUDIT !== '1')('hosted Website and Facili
     expect(await uploadImagePipeline(Buffer.from(await revised.arrayBuffer())).metadata()).toMatchObject({ width: 4, height: 7 })
   })
 
-  it.each(gallery)('rejects unsupported, oversized and unauthorized $label uploads without writes', async entry => {
-    const { revision } = await entry.read()
+  it.each(gallery)('rejects invalid $label replacements without changing the existing photo', async entry => {
+    session.token = adminToken
+    const initial = await entry.read()
+    const small = new File([new Uint8Array(png)], 'small.png', { type: 'image/png' })
+    expect((await entry.publish(editRequest(entry.path(), initial.revision,
+      { operation: 'upload', ...(initial.photos[0] && { target: initial.photos[0].id }) }, small))).status).toBe(200)
+    const { revision, photos } = await entry.read()
+    const saved = photos[0]
     const before = await count()
-    const upload = (file: File) => entry.publish(editRequest(entry.path(), revision, { operation: 'upload' }, file))
+    const upload = (file: File) => entry.publish(editRequest(entry.path(), revision, { operation: 'upload', target: saved.id }, file))
     session.token = undefined
     await expect(upload(new File([new Uint8Array(png)], 'synthetic.png', { type: 'image/png' }))).rejects.toThrow('/sign-in')
     session.token = adminToken
@@ -150,7 +160,15 @@ describe.skipIf(process.env.TARA_MEDIA_AUDIT !== '1')('hosted Website and Facili
     const oversized = await upload(new File([new Uint8Array(facilityPhotoLimit + 64 * 1024)], 'oversized.png', { type: 'image/png' }))
     expect(oversized.status).toBe(413)
     expect((await oversized.json()).error).toMatch(/4 MB/)
+    const pixels = await sharp({ create: { width: 5001, height: 5000, channels: 3, background: 'green' } }).png().toBuffer()
+    const tooManyPixels = await upload(new File([new Uint8Array(pixels)], 'large.png', { type: 'image/png' }))
+    expect(tooManyPixels.status).toBe(400)
+    expect((await tooManyPixels.json()).error).toMatch(/25 megapixels/)
+    const unreadable = await upload(new File(['invalid image contents'], 'invalid.png', { type: 'image/png' }))
+    expect(unreadable.status).toBe(400)
+    expect((await unreadable.json()).error).toMatch(/could not be opened/)
     expect(await count()).toBe(before)
     expect((await entry.read()).revision).toBe(revision)
+    expect((await entry.read()).photos[0]).toEqual(saved)
   })
 })

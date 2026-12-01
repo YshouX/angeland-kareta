@@ -1,5 +1,4 @@
-import { createRequire } from 'node:module'
-import { join } from 'node:path'
+import sharp from 'sharp'
 
 export async function boundedBody(request: Pick<Request, 'headers' | 'body'>, limit: number) {
   if (!request.body || Number(request.headers.get('content-length')) > limit) return null
@@ -23,23 +22,7 @@ export async function boundedBody(request: Pick<Request, 'headers' | 'body'>, li
   return Buffer.concat(chunks, size)
 }
 
-type ImagePipeline = {
-  metadata(): Promise<{ format?: string; width?: number; height?: number; pages?: number; autoOrient?: { width: number; height: number } }>
-  autoOrient(): ImagePipeline
-  rotate(angle: number): ImagePipeline
-  extract(region: { left: number; top: number; width: number; height: number }): ImagePipeline
-  resize(options: { width: number; height: number; fit: 'inside' | 'fill'; withoutEnlargement: boolean }): ImagePipeline
-  flatten(options: { background: string }): ImagePipeline
-  jpeg(options: { quality: number }): ImagePipeline
-  png(): ImagePipeline
-  toBuffer(): Promise<Buffer>
-}
-
 export function uploadImagePipeline(image: Buffer) {
-  // Reuse the decoder shipped with Next.js image optimization.
-  const appRequire = createRequire(join(process.cwd(), 'package.json'))
-  const nextRequire = createRequire(appRequire.resolve('next/package.json'))
-  const sharp = nextRequire('sharp') as (data: Buffer, options: { limitInputPixels: number; failOn: 'warning' }) => ImagePipeline
   return sharp(image, { limitInputPixels: 25_000_000, failOn: 'warning' })
 }
 

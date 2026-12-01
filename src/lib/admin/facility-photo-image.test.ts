@@ -1,10 +1,8 @@
-import { createRequire } from 'node:module'
-import { expect, it } from 'vitest'
+import sharp from 'sharp'
+import { expect, it, vi } from 'vitest'
 import { type PhotoSelection } from '@/lib/facility-photo-crop'
+import * as imageUpload from '@/lib/image-upload'
 import { prepareFacilityPhoto } from './facility-photo-image'
-
-const requireNext = createRequire(require.resolve('next/package.json'))
-const sharp = requireNext('sharp')
 
 it('renders the requested part of a rotated original from legacy pan and zoom metadata', async () => {
   const png = await sharp(Buffer.from(
@@ -28,7 +26,32 @@ it('renders the requested part of a rotated original from legacy pan and zoom me
 
 it('rejects decoded images that do not match the declared upload format', async () => {
   const bytes = await sharp({ create: { width: 16, height: 9, channels: 3, background: 'red' } }).png().toBuffer()
-  await expect(prepareFacilityPhoto({ bytes, mime: 'image/jpeg' }, null)).resolves.toBeNull()
+  await expect(prepareFacilityPhoto({ bytes, mime: 'image/jpeg' }, null)).rejects.toThrow('does not match its file type')
+})
+
+it('identifies a photo over the decoded pixel limit', async () => {
+  const bytes = await sharp({ create: { width: 5001, height: 5000, channels: 3, background: 'green' } }).png().toBuffer()
+  await expect(prepareFacilityPhoto({ bytes, mime: 'image/png' }, null)).rejects.toThrow('25 megapixels')
+})
+
+it('identifies unreadable bytes in a declared PNG', async () => {
+  const bytes = Buffer.from('This is a synthetic invalid photo.')
+  await expect(prepareFacilityPhoto({ bytes, mime: 'image/png' }, null)).rejects.toThrow('could not be opened')
+})
+
+it('reports a processor failure separately from invalid photo input', async () => {
+  const processor = vi.spyOn(imageUpload, 'uploadImagePipeline').mockImplementationOnce(() => { throw new Error('Synthetic processor failure') })
+  const log = vi.spyOn(console, 'error').mockImplementationOnce(() => {})
+  try {
+    await expect(prepareFacilityPhoto({ bytes: Buffer.from('fixture'), mime: 'image/png' }, null)).rejects.toMatchObject({
+      status: 503,
+      message: 'Photo processing is temporarily unavailable. Try again shortly.',
+    })
+    expect(log).toHaveBeenCalledWith('Managed photo processing failed', 'Error')
+  } finally {
+    log.mockRestore()
+    processor.mockRestore()
+  }
 })
 
 it.each(['jpeg', 'png', 'webp'] as const)('publishes a crop from a %s original', async format => {
@@ -54,8 +77,8 @@ it('exports arbitrary source pixels without resizing or enforcing a placement ra
   expect(await image.metadata()).toMatchObject({ width: 1920, height: 1370 })
   const [red, green, blue] = await image.extract({ left: 20, top: 20, width: 1, height: 1 }).raw().toBuffer()
   expect([red, green, blue].map(value => value > 127 ? 255 : 0)).toEqual([0, 0, 255])
-  await expect(prepareFacilityPhoto(source, { ...crop, box: { ...crop.box, left: 3900 } })).resolves.toBeNull()
-  await expect(prepareFacilityPhoto(source, { ...crop, box: { ...crop.box, height: 1920 } })).resolves.toBeNull()
+  await expect(prepareFacilityPhoto(source, { ...crop, box: { ...crop.box, left: 3900 } })).rejects.toThrow('Reset the crop')
+  await expect(prepareFacilityPhoto(source, { ...crop, box: { ...crop.box, height: 1920 } })).rejects.toThrow('Reset the crop')
 })
 
 it('keeps transparent pixels and the selected freeform dimensions for a logo', async () => {
