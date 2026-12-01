@@ -1,6 +1,6 @@
-# Tara Kareta capstone Preview
+# Tara Kareta Preview
 
-Start from a reviewed commit on `capstone-preview`. If the existing Vercel
+Start from a reviewed commit on the `angeland-kareta` branch. If the existing Vercel
 project is linked to another repository, extract a clean archive of the
 reviewed commit outside any Git worktree. Run `vercel deploy` from that export
 and attach the commit SHA as deployment metadata. Link the archive to the
@@ -55,7 +55,7 @@ try {
 ## Vercel settings
 
 Add the values in **Settings → Environment Variables** for **Preview**. For a
-Git-based deploy, target `capstone-preview`. A CLI deploy from an archive uses
+Git-based deploy, target `angeland-kareta`. A CLI deploy from an archive uses
 the project's Preview variables. Configure Production separately after approval.
 
 | Key | Purpose | Scope |

@@ -5,7 +5,29 @@ Facilities card redesigns, Admin Payments workspace, Admin Customers,
 Admin Settings, Admin Website, Admin Audit Log, Staff Management, and
 Analytics & Reports in the working tree.
 
-## Active — capstone Preview
+## Active — new-account Preview
+
+- On 2026-12-02, `main` at `fec9825` matched GitHub
+  `YshouX/angeland-kareta`. The checkout's origin was updated to that
+  canonical URL.
+- The isolated `angeland-kareta` Preview branch omits five unused Supabase draft
+  files that referenced packages absent from the lockfile. The production
+  build, lint, and 39 targeted tests passed. The original checkout retains the
+  drafts and its app configuration.
+- Installed the official Neon skills and the project-local OAuth MCP entry
+  in the original checkout. Neon authentication and the new Singapore project
+  still need confirmation. Link the chosen project with `--no-env-pull`
+  to preserve the local environment files.
+- Created `angeland/angeland-kareta` after team confirmation and linked the
+  original checkout and the isolated Preview branch. The project uses
+  Next.js, the frozen pnpm install, and `pnpm build`. The checked-in
+  `vercel.json` selects `sin1`. The requested permanent hostname already
+  serves a deployment outside the team's visible projects.
+- Verified the new GitHub credentials and AWS Singapore Neon project.
+  Configure Preview credentials and verify the assigned hostname before
+  testing OAuth. See the [deployment guide](../architecture/deployment.md).
+
+## Previous capstone Preview
 
 - Baseline `main` at `592c4a7`. The deployment changes add Singapore function
   routing and PostgreSQL storage for Website and Facility photo bytes.
