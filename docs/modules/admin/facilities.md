@@ -87,8 +87,9 @@ or account creation and opens the booking form for signed-in Customers.
   original orientation.
 - The final preview follows the selection. **Upload Photo**, **Replace
   Photo**, and **Save Crop** publish the current selection directly. JPG,
-  PNG, and WebP uploads are limited to 4 MiB and 25 megapixels. The server
-  stores the original in `originals/` and publishes the selected pixels as
+  PNG, and WebP uploads are limited to 4 MiB and 25 megapixels. Each request
+  sends one original and its crop coordinates. The server stores the
+  original in `originals/` and publishes the selected pixels as
   a JPEG, reducing dimensions when needed to meet the output limit.
   Recropping opens the saved selection. Older photos use their published
   file when an original is unavailable.

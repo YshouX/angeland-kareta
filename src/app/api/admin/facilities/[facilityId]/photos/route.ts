@@ -1,12 +1,11 @@
 import { requireAdministrator } from '@/lib/admin/auth'
 import { FacilityInputError } from '@/lib/admin/facility-fields'
 import { editFacilityPhotos, readFacilityPhotoSource } from '@/lib/admin/facility-media'
-import { isFacilityPhotoMime, prepareFacilityPhoto } from '@/lib/admin/facility-photo-image'
+import { PhotoUploadError, prepareFacilityPhoto, readManagedPhotoForm, readManagedPhotoUpload } from '@/lib/admin/facility-photo-image'
 import { isSameOriginPhotoRequest } from '@/lib/admin/photo-request-origin'
 import { revalidateFacilities } from '@/lib/admin/revalidate-facilities'
 import { facilityId } from '@/lib/customer/facility-options'
-import { boundedBody } from '@/lib/image-upload'
-import { facilityPhotoLimit, readFacilityCrop, type FacilityCrop } from '@/lib/facility-photo-crop'
+import { readFacilityCrop, type FacilityCrop } from '@/lib/facility-photo-crop'
 
 const error = (message: string, status: number) => Response.json({ error: message }, { status })
 type Context = { params: Promise<{ facilityId: string }> }
@@ -28,11 +27,7 @@ export async function POST(request: Request, { params }: Context) {
   const id = facilityId((await params).facilityId)
   if (!id) return error('Facility unavailable.', 404)
   try {
-    const contentType = request.headers.get('content-type') ?? ''
-    if (!contentType.startsWith('multipart/form-data;')) return error('Invalid photo form.', 400)
-    const body = await boundedBody(request, facilityPhotoLimit + 32 * 1024)
-    if (!body) return error('Choose a photo that is 4 MB or smaller.', 413)
-    const form = await new Response(new Uint8Array(body), { headers: { 'Content-Type': contentType } }).formData()
+    const form = await readManagedPhotoForm(request)
     const revision = form.get('revision')
     if (typeof revision !== 'string' || !revision || revision.length > 100) return error('Reload the facility and try again.', 400)
     const type = form.get('operation')
@@ -55,14 +50,10 @@ export async function POST(request: Request, { params }: Context) {
           if (!parsed) return error('Reset the crop and try again.', 400)
           crop = parsed
         }
-        const file = form.get('photo')
         const source = type === 'crop' && target ? await readFacilityPhotoSource(id, target) :
-          file instanceof File && file.size > 0 && file.size <= facilityPhotoLimit && isFacilityPhotoMime(file.type)
-            ? { bytes: Buffer.from(await file.arrayBuffer()), mime: file.type }
-            : null
-        if (!source && type === 'crop') return error('The original image is unavailable. You can replace this photo.', 404)
-        const jpeg = source && await prepareFacilityPhoto(source, crop)
-        if (!source || !jpeg) return error('Choose a valid JPG, PNG, or WebP up to 4 MB and 25 megapixels.', 400)
+          await readManagedPhotoUpload(form.get('photo'))
+        if (!source) return error('The original image is unavailable. You can replace this photo.', 404)
+        const jpeg = await prepareFacilityPhoto(source, crop)
         await editFacilityPhotos(BigInt(actor.id), id, revision, { type: 'upload', replace: target, alt: alt.trim(), jpeg, crop, source })
       }
     } else if (type === 'remove' || type === 'cover') {
@@ -74,6 +65,7 @@ export async function POST(request: Request, { params }: Context) {
       await editFacilityPhotos(BigInt(actor.id), id, revision, { type, ids })
     } else return error('Choose a photo action.', 400)
   } catch (failure) {
+    if (failure instanceof PhotoUploadError) return error(failure.message, failure.status)
     if (failure instanceof FacilityInputError) return error(failure.message, 409)
     console.error('Facility photo update failed', failure instanceof Error ? failure.name : '')
     return error('The photo change could not be saved. Try again.', 500)

@@ -40,7 +40,12 @@ function postPhotoChange(endpoint: string, data: FormData, onProgress: ((percent
     request.onload = () => {
       const response = request.response
       if (request.status === 200 && response?.saved === true) resolve({ saved: true })
-      else resolve({ error: typeof response?.error === 'string' ? response.error : undefined, conflict: request.status === 409 })
+      else resolve({
+        error: typeof response?.error === 'string' ? response.error :
+          request.status === 413 ? 'The upload request is too large. Choose one photo up to 4 MB.' :
+            request.status >= 500 ? 'The photo service is temporarily unavailable. Try again shortly.' : undefined,
+        conflict: request.status === 409,
+      })
     }
     request.onerror = request.ontimeout = () => reject(new Error('Photo request failed'))
     request.send(data)
