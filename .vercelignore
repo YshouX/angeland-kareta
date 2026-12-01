@@ -1,0 +1,17 @@
+/*
+!public
+!public/**
+!src
+!src/**
+!prisma
+!prisma/**
+!next.config.ts
+!package.json
+!pnpm-lock.yaml
+!pnpm-workspace.yaml
+!prisma7.config.ts
+!tsconfig.json
+!vercel.json
+/public/uploads/
+/src/generated/prisma/
+**/*.test.*

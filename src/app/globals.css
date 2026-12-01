@@ -1,0 +1,119 @@
+@import "tailwindcss";
+
+@theme {
+  --color-ivory: #fcfaf1;
+  --color-forest: #074c2a;
+  --color-forest-hover: #05371e;
+  --color-lime: #d7fec4;
+  --color-sage: #e5ecd8;
+  --color-orange: #fc8b00;
+  --color-ink: #131b0c;
+  --color-muted: #596252;
+  --color-line: #cfd6c6;
+  --color-explore: #f3f4e9;
+  --color-field: #fffefa;
+  --color-field-border: #8d998b;
+  --color-error: #913b16;
+  --color-primary: #074c2a;
+  --color-primary-foreground: #fcfaf1;
+  --color-background: #fcfaf1;
+  --color-foreground: #131b0c;
+  --color-border: #cfd6c6;
+  --color-ring: var(--color-lime);
+  --color-focus-border: var(--color-forest);
+  --color-selected-border: #a9c5a3;
+  --color-destructive: #9a3c12;
+  --color-accent: #d7fec4;
+  --color-accent-foreground: #074c2a;
+  --font-sans: var(--font-dm-sans), Arial, sans-serif;
+  --font-display: var(--font-instrument-serif), Georgia, serif;
+  --radius-control: 8px;
+  --radius-field: 10px;
+  --radius-panel: 14px;
+  --shadow-dialog: 0 30px 90px rgba(0, 0, 0, .22);
+  --spacing-section: 112px;
+  --spacing-section-tablet: 80px;
+  --spacing-section-mobile: 69px;
+}
+
+@layer base {
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--color-ivory); color: var(--color-ink); font-family: var(--font-sans); font-size: 15px; line-height: 1.55; }
+  button { cursor: pointer; }
+  :where(input[type="checkbox"], input[type="radio"], input[type="range"]) { accent-color: var(--color-forest); }
+  :where(button, a[href], summary, [role="button"], [role="tab"], [role="menuitem"], [role="option"]):not(:disabled, [aria-disabled="true"]):active,
+  label:has(> input:enabled:active) > [data-focus-indicator] {
+    filter: brightness(.93);
+  }
+  h1, h2, h3 { font-weight: 400; }
+  em { font-weight: 400; }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { animation-duration: .01ms !important; transition-duration: .01ms !important; } }
+}
+
+:root {
+  --color-portal-green: #0d402a;
+  --focus-ring-width: 3px;
+  --sidebar-motion: 225ms cubic-bezier(.4, 0, .2, 1);
+  --status-amber-bg: #fff1db;
+  --status-amber-ink: #92400e;
+  --status-green-bg: #e2f0df;
+  --status-green-ink: var(--color-forest);
+  --status-blue-bg: #e0effc;
+  --status-blue-ink: #1e40af;
+  --status-teal-bg: #ddf3ed;
+  --status-teal-ink: #115e59;
+  --status-red-bg: #fde8e7;
+  --status-red-ink: #b91c1c;
+  --status-gray-bg: #eeefeb;
+  --status-gray-ink: #525b52;
+  --status-purple-bg: #f0e7fa;
+  --status-purple-ink: #6b21a8;
+}
+
+:where(button, [role="button"], .button, .customer-button, .customer-detail-link, .admin-button) {
+  transition: background-color 150ms, color 150ms, border-color 150ms;
+}
+
+:is(button, [role="button"], .button, .customer-button, .customer-detail-link, .admin-button, [data-slot="button"]):not([data-variant="link"]):hover {
+  text-decoration: none;
+}
+
+.sidebar-label {
+  min-width: 0;
+  overflow: hidden;
+  opacity: var(--sidebar-label-opacity, 1);
+  visibility: var(--sidebar-label-visibility, visible);
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  transition: opacity var(--sidebar-motion), visibility var(--sidebar-motion);
+}
+[data-focus-inset] {
+  --focus-ring-offset: calc(-1 * var(--focus-ring-width));
+  --focus-edge-width: calc(var(--focus-ring-width) + 1px);
+}
+
+/* Keep the forest edge visible on pale surfaces and the lime ring visible on dark ones. */
+:focus-visible:not([tabindex="-1"]),
+:where([role="tab"], [role="menuitem"], [role="option"]):focus-visible,
+:where(input, select, textarea):focus,
+label:has(> :focus-visible) > [data-focus-indicator] {
+  outline: var(--focus-ring-width) solid var(--focus-ring-color, var(--color-ring));
+  outline-offset: var(--focus-ring-offset, 0);
+  box-shadow: inset 0 0 0 var(--focus-edge-width, 1px) var(--focus-border-color, var(--color-focus-border));
+}
+
+:is(input, select, textarea):focus:not([type="checkbox"], [type="radio"], [type="range"]) {
+  border-color: var(--focus-border-color, var(--color-focus-border));
+  box-shadow: none;
+}
+
+:is(input, select, textarea):user-invalid:not(:disabled),
+:is(input, select, textarea, [role="checkbox"])[aria-invalid="true"]:not(:disabled) {
+  --focus-border-color: var(--color-destructive);
+  --focus-ring-color: color-mix(in srgb, var(--color-destructive) 22%, transparent);
+  border-color: var(--focus-border-color);
+}
+
+@media (forced-colors: active) {
+  :root { --color-ring: Highlight; }
+}

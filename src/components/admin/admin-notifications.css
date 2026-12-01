@@ -1,0 +1,124 @@
+.admin-notification-trigger { position: relative; }
+.admin-icon-button.admin-notification-trigger[data-unread="true"] {
+  border-color: var(--color-selected-border);
+  background: var(--status-green-bg);
+}
+.admin-notification-count {
+  position: absolute; inset: -4px -5px auto auto;
+  display: grid; min-width: 21px; min-height: 21px; place-items: center;
+  padding-inline: 3px; border: 2px solid var(--color-field); border-radius: 999px;
+  background: var(--status-red-ink); color: var(--color-field); font-size: .6875rem; font-weight: 750; line-height: 1;
+}
+.admin-notification-panel {
+  display: flex; flex-direction: column; gap: 0; padding: 0; overflow: hidden;
+  width: min(26rem, calc(100vw - 24px));
+  max-height: min(31rem, var(--radix-popover-content-available-height, 80dvh));
+}
+.admin-notification-panel.admin-notification-sheet {
+  inset: auto 8px max(8px, env(safe-area-inset-bottom)); width: calc(100% - 16px); max-width: none;
+  max-height: min(31rem, calc(100dvh - env(safe-area-inset-top) - max(8px, env(safe-area-inset-bottom)) - 8px));
+}
+.admin-notification-header {
+  display: grid; flex: none; gap: 6px; padding: 8px 12px;
+  border-bottom: 1px solid var(--color-line);
+}
+.admin-notification-heading {
+  display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
+}
+.admin-notification-sheet .admin-notification-heading { padding-inline-end: 44px; }
+.admin-notification-heading h2 {
+  color: var(--color-forest); font-size: 1.25rem; font-weight: 750; line-height: 1.2;
+}
+.admin-notification-total {
+  display: inline-flex; align-items: center; justify-content: center; min-width: 28px;
+  padding: 2px 6px; border-radius: 999px;
+  background: var(--status-green-bg); color: var(--status-green-ink);
+  font-size: .8125rem; font-weight: 750; font-variant-numeric: tabular-nums;
+}
+.admin-notification-controls {
+  display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px;
+}
+.admin-notification-controls [role="group"] {
+  display: flex; padding: 1px; border: 1px solid var(--color-line);
+  border-radius: var(--radius-field); background: var(--color-explore);
+}
+.admin-notification-controls button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px;
+  min-width: 44px; min-height: 44px; padding: 0 6px; border-radius: var(--radius-control);
+  color: var(--color-forest); font-size: .8125rem; font-weight: 700;
+}
+.admin-notification-controls [role="group"] button[aria-pressed="false"] { color: var(--color-muted); }
+.admin-notification-controls [role="group"] button[aria-pressed="true"] { background: var(--status-green-bg); }
+.admin-notification-controls button:hover:not(:disabled) { background: var(--color-sage); }
+.admin-notification-controls button:disabled { color: var(--color-muted); opacity: .7; cursor: default; }
+.admin-notification-controls button svg { flex: none; }
+.admin-notification-scroll {
+  min-height: 0; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  scrollbar-width: thin; scrollbar-color: var(--color-field-border) transparent;
+  padding: 8px 6px 8px 8px;
+}
+.admin-notification-group + .admin-notification-group { margin-top: 8px; }
+.admin-notification-group h3 {
+  margin: 0 0 4px; padding-inline: 8px;
+  color: var(--color-muted); font-size: .875rem; font-weight: 750;
+}
+.admin-notification-list { display: grid; gap: 4px; }
+.admin-notification-list a {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto 6px;
+  grid-template-areas: "icon subject time dot" "icon meta meta meta";
+  align-items: start; gap: 2px 6px;
+  min-height: 44px; padding: 6px 8px; border-radius: var(--radius-field);
+  line-height: 1.35; overflow-wrap: anywhere;
+}
+.admin-notification-list a:focus-visible { outline-offset: -2px; }
+.admin-notification-list a[data-unread="true"] { background: color-mix(in srgb, var(--status-green-bg) 60%, var(--color-field)); }
+.admin-notification-list a:hover { background: var(--color-sage); text-decoration: none; }
+.admin-notification-icon {
+  grid-area: icon; align-self: center; display: grid; place-items: center;
+  width: 32px; height: 32px; border-radius: var(--radius-field);
+  background: var(--status-green-bg); color: var(--status-green-ink);
+}
+.admin-notification-list [data-tone="amber"] .admin-notification-icon,
+.admin-notification-status[data-pending="true"] {
+  background: var(--status-amber-bg); color: var(--status-amber-ink);
+}
+.admin-notification-list [data-tone="red"] .admin-notification-icon {
+  background: var(--status-red-bg); color: var(--status-red-ink);
+}
+.admin-notification-list [data-tone="muted"] .admin-notification-icon,
+.admin-notification-status {
+  background: var(--color-sage); color: var(--color-muted);
+}
+.admin-notification-subject { grid-area: subject; display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 6px; }
+.admin-notification-subject strong { color: var(--color-forest); font-size: .9375rem; }
+.admin-notification-status {
+  padding: 2px 6px; border-radius: 999px;
+  font-size: .6875rem; font-weight: 750; line-height: 1.35;
+}
+.admin-notification-meta, .admin-notification-list time { color: var(--color-muted); font-size: .8125rem; }
+.admin-notification-meta { grid-area: meta; }
+.admin-notification-list time { grid-area: time; padding-top: 2px; text-align: end; white-space: nowrap; }
+.admin-notification-dot {
+  grid-area: dot; width: 6px; height: 6px; margin-top: 7px; border-radius: 50%; background: var(--color-forest);
+}
+.admin-notification-empty {
+  display: grid; justify-items: center; gap: 8px; padding: 24px 12px; color: var(--color-muted); text-align: center;
+}
+.admin-notification-loading { padding: 8px; }
+.admin-notification-loading > div {
+  display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; align-items: center; gap: 6px; padding-block: 6px;
+}
+.admin-notification-error { padding: 6px 12px; color: var(--status-red-ink); font-size: .8125rem; }
+.admin-notification-pages { display: flex; justify-content: flex-end; gap: 4px; padding-top: 8px; }
+
+@media (min-width: 48rem) {
+  .admin-notification-heading h2 { font-size: 1.375rem; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .admin-notification-bell-motion { transform-origin: 50% 12%; animation: admin-notification-ring .42s ease-out both; }
+}
+@keyframes admin-notification-ring {
+  25% { transform: rotate(12deg); }
+  55% { transform: rotate(-10deg); }
+  80% { transform: rotate(4deg); }
+}

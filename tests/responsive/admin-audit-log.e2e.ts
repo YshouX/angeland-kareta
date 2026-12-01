@@ -1,0 +1,70 @@
+import { expect, test } from '@playwright/test'
+import { expectInsideViewport, expectPageFits, viewports } from './viewport'
+
+const adminState = process.env.RESPONSIVE_ADMIN_STATE
+const auditFixtures = process.env.RESPONSIVE_AUDIT_FIXTURES === '1'
+
+for (const viewport of viewports) {
+  test.describe(`${viewport.width}px`, () => {
+    test.use({ viewport, storageState: adminState, isMobile: viewport.width < 768, hasTouch: viewport.width < 1280 })
+    test('Audit Log and its details fit the workspace', async ({ page }, info) => {
+      test.skip(!adminState || !auditFixtures, 'Configure Administrator access and the Audit Log browser fixtures.')
+      await page.goto('/admin/audit-log?q=Unique%20Audit%20Facility')
+      await expect(page.getByRole('heading', { level: 1, name: 'Audit Log' })).toBeVisible()
+      const table = page.getByRole('table', { name: 'System activity' })
+      await expect(table.getByText('Facility rates updated')).toBeVisible()
+      await expect(table.getByText('Staff', { exact: true })).toBeVisible()
+      await expectPageFits(page, 'Audit Log')
+      if ([390, 820, 1920].includes(viewport.width)) await page.screenshot({ path: info.outputPath('audit-log.png'), fullPage: true })
+      const timeOrigin = await page.evaluate(() => performance.timeOrigin)
+      const trigger = table.getByRole('link', { name: /^View Details for AUD-/ })
+      await expect(trigger).toHaveText('')
+      if (viewport.width === 1440) {
+        await trigger.focus()
+        await expect(page.getByRole('tooltip', { name: /^View Details for AUD-/ })).toBeVisible()
+        await trigger.press('Enter')
+      } else await trigger.click()
+      const details = page.getByRole('dialog', { name: 'Activity details' })
+      await expect(details.getByText('Day Tour rate')).toBeVisible()
+      await expect(details.getByText('₱1,800.00', { exact: true })).toBeVisible()
+      await expect(details.getByRole('link', { name: 'View facility' })).toBeVisible()
+      await expect(details.getByText('excluded-fixture-secret')).toHaveCount(0)
+      await expectInsideViewport(details)
+      await expectPageFits(page, 'Activity details')
+      await page.keyboard.press('Escape')
+      await expect(details).toBeHidden()
+      expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+    })
+  })
+}
+
+test('combines, clears, and debounces Audit Log filters with accurate pagination', async ({ browser }) => {
+  test.skip(!adminState || !auditFixtures, 'Configure Administrator access and the Audit Log browser fixtures.')
+  const context = await browser.newContext({ storageState: adminState })
+  const page = await context.newPage()
+  await page.goto('/admin/audit-log')
+  const timeOrigin = await page.evaluate(() => performance.timeOrigin)
+  await page.getByRole('navigation', { name: 'Audit log pages' }).getByRole('link', { name: 'Next' }).click()
+  await expect(page).toHaveURL(/page=2/)
+  await expect(page.getByRole('navigation', { name: 'Audit log pages' }).getByText('Page 2 of 2')).toBeVisible()
+  await page.getByLabel('Search activity').fill('Unique Audit Facility')
+  await expect(page).toHaveURL(/q=Unique\+Audit\+Facility/)
+  await expect(page.getByText('1 activity', { exact: true })).toBeVisible()
+  await page.getByRole('button', { name: 'Staff', exact: true }).click()
+  await expect(page.getByText('1 activity', { exact: true })).toBeVisible()
+  await page.getByLabel('Module').selectOption('payments')
+  await expect(page.getByText('No activity matches these filters')).toBeVisible()
+  await page.getByRole('button', { name: 'Clear All' }).click()
+  await expect(page).toHaveURL(/\/admin\/audit-log$/)
+  await page.getByRole('button', { name: 'Custom Range' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Custom date range' })
+  await dialog.getByLabel('Start date').fill('2026-11-25')
+  await dialog.getByLabel('End date').fill('2026-11-24')
+  await dialog.getByRole('button', { name: 'Apply range' }).click()
+  await expect(dialog.getByRole('alert')).toBeVisible()
+  await dialog.getByLabel('End date').fill('2026-11-25')
+  await dialog.getByRole('button', { name: 'Apply range' }).click()
+  await expect(page).toHaveURL(/from=2026-11-25&to=2026-11-25/)
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(timeOrigin)
+  await context.close()
+})

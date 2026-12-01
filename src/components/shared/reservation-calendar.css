@@ -1,0 +1,38 @@
+.reservation-calendar { margin-top: 8px; padding: 7px; border: 1px solid #dce1d3; border-radius: 9px; }
+.reservation-calendar-month { display: flex; align-items: center; justify-content: space-between; color: #0d402a; }
+.reservation-calendar-arrow { display: grid; place-items: center; width: 40px; min-height: 38px; border-radius: 7px; color: #155a3a; }
+.reservation-calendar-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 2px; text-align: center; font-size: 12px; }
+.reservation-calendar-grid > span { color: #596456; padding: 3px 0; }
+.reservation-calendar-grid button { min-height: 34px; padding: 3px 0; border-radius: 5px; }
+.reservation-calendar button:hover { background: #eef3e8; }
+.reservation-calendar-grid button[aria-current="date"] { box-shadow: inset 0 0 0 1px #64846d; }
+.reservation-calendar-grid button[data-in-range="true"] { background: #edf5e9; }
+.reservation-calendar-grid button[aria-pressed="true"] { background: #155a3a; color: #fffefa; }
+.reservation-calendar button:disabled { cursor: default; opacity: .55; }
+.reservation-calendar[data-booking-calendar="true"] .reservation-calendar-grid button:disabled[data-availability="available"] {
+  background: transparent;
+}
+.reservation-calendar[data-booking-calendar="true"] .reservation-calendar-grid button[data-availability="booked"] {
+  background: #fde8e7;
+  color: #752623;
+  opacity: 1;
+}
+.reservation-calendar[data-booking-calendar="true"] .reservation-calendar-grid button[data-availability="uncertain"] {
+  background: #fff1db;
+  color: #713d0b;
+  opacity: 1;
+}
+.reservation-calendar[data-booking-calendar="true"] .reservation-calendar-grid button[data-in-range="true"]:not(:disabled),
+.reservation-calendar[data-range-valid="true"] .reservation-calendar-grid button[data-in-range="true"] {
+  background: #e2f0df;
+}
+.reservation-calendar[data-booking-calendar="true"] .reservation-calendar-grid button[aria-pressed="true"]:not(:disabled),
+.reservation-calendar[data-range-valid="true"] .reservation-calendar-grid button[aria-pressed="true"] {
+  background: #074c2a;
+  color: white;
+}
+.reservation-calendar button:focus-visible { outline: 2px solid #074c2a; outline-offset: -2px; }
+@media (width < 48rem) {
+  .reservation-calendar-arrow, .reservation-calendar-grid button { min-height: 44px; }
+  .reservation-calendar-arrow { min-width: 44px; }
+}

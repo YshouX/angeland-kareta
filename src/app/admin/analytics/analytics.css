@@ -1,0 +1,32 @@
+@media print {
+  body:has(.analytics-print) {
+    background: white;
+    color: black;
+  }
+
+  body:has(.analytics-print) :is(.admin-sidebar, .admin-header, .admin-skip, .analytics-no-print) {
+    display: none !important;
+  }
+
+  body:has(.analytics-print) :is(.admin-shell, .admin-workspace, .admin-main) {
+    display: block;
+    width: 100%;
+    margin: 0;
+    padding: 0;
+    min-height: 0;
+  }
+
+  .analytics-print {
+    display: block;
+    border: 0;
+    padding: 0;
+    background: white;
+    box-shadow: none;
+  }
+
+  .analytics-print > * + * { margin-top: 1rem; }
+  .analytics-print h3 { break-after: avoid; }
+  .analytics-report-scroll { overflow: visible; }
+  .analytics-print thead { display: table-header-group; }
+  .analytics-print tr { break-inside: avoid; }
+}

@@ -1,0 +1,54 @@
+.logout-confirmation-overlay {
+  z-index: 100;
+  background: #131b0c52;
+}
+
+.logout-confirmation {
+  --logout-top: max(16px, env(safe-area-inset-top));
+  --logout-bottom: max(16px, env(safe-area-inset-bottom));
+  --logout-offset: 8px;
+  inset: var(--logout-top) max(16px, env(safe-area-inset-right)) var(--logout-bottom) max(16px, env(safe-area-inset-left));
+  z-index: 101;
+  width: auto;
+  max-width: 24rem;
+  height: fit-content;
+  max-height: calc(100dvh - var(--logout-top) - var(--logout-bottom));
+  margin: auto;
+  padding: 24px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  translate: none;
+  border: 1px solid var(--color-line);
+  border-radius: 16px;
+  background: var(--color-ivory);
+  box-shadow: 0 12px 32px #131b0c24;
+}
+
+.logout-confirmation [data-slot="alert-dialog-header"] { text-align: left; }
+.logout-confirmation [data-slot="alert-dialog-title"] { font-size: 20px; line-height: 1.25; }
+.logout-confirmation [data-slot="alert-dialog-footer"] { flex-direction: row; justify-content: flex-end; }
+.logout-confirmation button { min-height: 44px; border-radius: 8px; }
+
+@media (width < 40rem) {
+  .logout-confirmation {
+    --logout-offset: 20px;
+    inset-block-start: auto;
+    max-width: none;
+    padding: 20px 16px 16px;
+  }
+  .logout-confirmation[data-clear-bottom-nav] { --logout-bottom: var(--customer-bottom-nav-clearance); }
+  .logout-confirmation [data-slot="alert-dialog-footer"] {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.logout-confirmation[data-state="open"] { animation: logout-enter 180ms ease-out both; }
+.logout-confirmation[data-state="closed"] { animation: logout-exit 140ms ease-in both; }
+.logout-confirmation-overlay[data-state="open"] { animation: logout-fade-in 180ms ease-out both; }
+.logout-confirmation-overlay[data-state="closed"] { animation: logout-fade-out 140ms ease-in both; }
+
+@keyframes logout-enter { from { opacity: 0; transform: translateY(var(--logout-offset)); } }
+@keyframes logout-exit { to { opacity: 0; transform: translateY(var(--logout-offset)); } }
+@keyframes logout-fade-in { from { opacity: 0; } }
+@keyframes logout-fade-out { to { opacity: 0; } }

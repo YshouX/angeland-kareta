@@ -1,0 +1,517 @@
+// Introspected from the supplied angeland_db.sql schema. PostgreSQL owns
+// its checks, range field, exclusion constraint, triggers, functions and view.
+generator client {
+  provider        = "prisma-client"
+  output          = "../src/generated/prisma"
+  previewFeatures = ["partialIndexes"]
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+model AuditLog {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt?  @map("user_id")
+  actorRole  String?  @map("actor_role") @db.VarChar(20)
+  action     String   @db.VarChar(100)
+  entityName String   @map("entity_name") @db.VarChar(100)
+  recordId   String?  @map("record_id") @db.VarChar(100)
+  details    Json?
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user       User?    @relation(fields: [userId], references: [id], onUpdate: NoAction)
+
+  @@index([details], map: "ix_audit_logs_details_gin", type: Gin)
+  @@index([entityName, recordId], map: "ix_audit_logs_entity_record")
+  @@index([userId], map: "ix_audit_logs_user_id")
+  @@index([createdAt(sort: Desc), id(sort: Desc)], map: "ix_audit_logs_recent")
+  @@map("tblaudit_logs")
+}
+
+model AuthAccount {
+  id                BigInt   @id @default(autoincrement())
+  userId            BigInt   @map("user_id")
+  provider          String   @db.VarChar(100)
+  providerAccountId String   @map("provider_account_id") @db.VarChar(255)
+  passwordHash      String?  @map("password_hash")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([provider, providerAccountId], map: "uq_auth_accounts_provider_account")
+  @@unique([userId], map: "uq_customer_password_user", where: raw("((provider)::text = 'customer-password'::text)"))
+  @@unique([userId], map: "uq_staff_password_user", where: raw("((provider)::text = 'staff-password'::text)"))
+  @@index([userId], map: "ix_auth_accounts_user_id")
+  @@map("tblauth_accounts")
+}
+
+model CustomerAuthChallenge {
+  purpose     String
+  email       String    @db.VarChar(320)
+  browserHash String    @map("browser_hash")
+  codeHash    String?   @map("code_hash")
+  attempts    Int       @default(0)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
+  verifiedAt  DateTime? @map("verified_at") @db.Timestamptz(6)
+
+  @@id([purpose, email])
+  @@map("tblcustomer_auth_challenges")
+}
+
+model CustomerAuthLimit {
+  scope       String
+  subjectHash String   @map("subject_hash")
+  attempts    Int
+  expiresAt   DateTime @map("expires_at") @db.Timestamptz(6)
+
+  @@id([scope, subjectHash])
+  @@index([expiresAt], map: "ix_customer_auth_limits_expires")
+  @@map("tblcustomer_auth_limits")
+}
+
+model Customer {
+  id               BigInt        @id @default(autoincrement())
+  userId           BigInt?       @unique @map("user_id")
+  firstName        String        @map("first_name") @db.VarChar(100)
+  middleName       String?       @map("middle_name") @db.VarChar(100)
+  lastName         String        @map("last_name") @db.VarChar(100)
+  suffix           String?       @db.VarChar(30)
+  contactNumber    String?       @map("contact_number") @db.VarChar(30)
+  dateOfBirth      DateTime?     @map("date_of_birth") @db.Date
+  originLocationId BigInt        @map("origin_location_id")
+  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime      @default(now()) @map("updated_at") @db.Timestamptz(6)
+  originLocation   Location      @relation(fields: [originLocationId], references: [id], onUpdate: NoAction)
+  user             User?         @relation(fields: [userId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reservations     Reservation[]
+
+  @@index([originLocationId], map: "ix_customers_origin_location_id")
+  @@map("tblcustomers")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Facility {
+  id                BigInt            @id @default(autoincrement())
+  name              String            @db.VarChar(200)
+  facilityType      String            @map("facility_type") @db.VarChar(100)
+  description       String?
+  inclusions        String[]          @default([])
+  resortAccess      String[]          @default([]) @map("resort_access")
+  minimumCapacity   Int?              @map("minimum_capacity")
+  capacity          Int?
+  operationalStatus String            @default("active") @map("operational_status") @db.VarChar(30)
+  createdAt         DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime          @default(now()) @map("updated_at") @db.Timestamptz(6)
+  facilityRates     FacilityRate[]
+  mediaPlacements   MediaPlacement[]
+  items             ReservationItem[]
+  requestedSwaps    ReservationChangeRequest[] @relation("RequestedFacility")
+
+  conditions FacilityCondition[]
+
+  @@map("tblfacilities")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model FacilityRate {
+  id            BigInt    @id @default(autoincrement())
+  facilityId    BigInt    @map("facility_id")
+  rateAmount    Decimal   @map("rate_amount") @db.Decimal(12, 2)
+  currency      String    @default("PHP") @db.Char(3)
+  rateUnit      String    @map("rate_unit") @db.VarChar(50)
+  effectiveFrom DateTime  @default(now()) @map("effective_from") @db.Timestamptz(6)
+  effectiveTo   DateTime? @map("effective_to") @db.Timestamptz(6)
+  facility      Facility  @relation(fields: [facilityId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([facilityId], map: "ix_facility_rates_facility_id")
+  @@index([facilityId, effectiveFrom, effectiveTo], map: "ix_facility_rates_period")
+  @@map("tblfacility_rates")
+}
+
+model Location {
+  id               BigInt        @id @default(autoincrement())
+  cityMunicipality String        @map("city_municipality") @db.VarChar(150)
+  province         String        @db.VarChar(150)
+  locationCode     String?       @unique @map("location_code") @db.VarChar(30)
+  customers        Customer[]
+  reservations     Reservation[]
+
+  @@map("tbllocations")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model MediaAsset {
+  id                  BigInt           @id @default(autoincrement())
+  storageKey          String           @unique @map("storage_key")
+  mimeType            String           @map("mime_type")
+  facilityCrop        Json?            @map("facility_crop")
+  uploadedAt          DateTime         @default(now()) @map("uploaded_at") @db.Timestamptz(6)
+  uploadedBy          BigInt?          @map("uploaded_by")
+  uploader            User?            @relation(fields: [uploadedBy], references: [id], onUpdate: NoAction, map: "fk_media_assets_uploader")
+  draftPlacements     MediaPlacement[] @relation("tblmedia_placements_draft_asset_idTotblmedia_assets")
+  publishedPlacements MediaPlacement[] @relation("tblmedia_placements_published_asset_idTotblmedia_assets")
+
+  @@index([uploadedBy], map: "ix_media_assets_uploaded_by")
+  @@map("tblmedia_assets")
+}
+
+/// Byte storage for managed Website and Facility photos, including their protected originals.
+model PublicMediaObject {
+  storageKey String @id @map("storage_key")
+  bytes      Bytes
+
+  @@map("tblpublic_media_objects")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This model has constraints using non-default deferring rules and requires additional setup for migrations. Visit https://pris.ly/d/constraint-deferring for more info.
+model MediaPlacement {
+  id               BigInt         @id @default(autoincrement())
+  placementType    String         @map("placement_type") @db.VarChar(30)
+  facilityId       BigInt?        @map("facility_id")
+  mapAreaKey       String?        @unique @map("map_area_key")
+  displayOrder     Int            @map("display_order")
+  facilityCover    Boolean        @default(false) @map("facility_cover")
+  publishedAssetId BigInt?        @map("published_asset_id")
+  publishedAltText String?        @map("published_alt_text")
+  draftAssetId     BigInt?        @map("draft_asset_id")
+  draftAltText     String?        @map("draft_alt_text")
+  updatedAt        DateTime       @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy        BigInt?        @map("updated_by")
+  draftAsset       MediaAsset?    @relation("tblmedia_placements_draft_asset_idTotblmedia_assets", fields: [draftAssetId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_media_placements_draft_asset")
+  editor           User?          @relation(fields: [updatedBy], references: [id], onUpdate: NoAction, map: "fk_media_placements_editor")
+  facility         Facility?      @relation(fields: [facilityId], references: [id], onDelete: Cascade, onUpdate: NoAction, map: "fk_media_placements_facility")
+  resortMapArea    ResortMapArea? @relation(fields: [mapAreaKey], references: [areaKey], onDelete: Restrict, onUpdate: NoAction, map: "fk_media_placements_map_area")
+  publishedAsset   MediaAsset?    @relation("tblmedia_placements_published_asset_idTotblmedia_assets", fields: [publishedAssetId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_media_placements_published_asset")
+
+  @@unique([placementType, facilityId, displayOrder], map: "uq_media_placement_order")
+  @@index([draftAssetId], map: "ix_media_placements_draft_asset")
+  @@index([facilityId], map: "ix_media_placements_facility")
+  @@index([publishedAssetId], map: "ix_media_placements_published_asset")
+  @@index([updatedBy], map: "ix_media_placements_updated_by")
+  @@map("tblmedia_placements")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Payment {
+  id                   BigInt                @id @default(autoincrement())
+  reservationId        BigInt?               @map("reservation_id")
+  extensionId          BigInt?               @map("extension_id")
+  paymentType          String                @map("payment_type") @db.VarChar(40)
+  amount               Decimal               @db.Decimal(12, 2)
+  currency             String                @default("PHP") @db.Char(3)
+  paymentMethod        String                @map("payment_method") @db.VarChar(50)
+  referenceNumber      String?               @map("reference_number") @db.VarChar(150)
+  paymentDate          DateTime?             @map("payment_date") @db.Timestamptz(6)
+  paymentStatus        String                @default("pending") @map("payment_status") @db.VarChar(30)
+  verificationSource   String?               @map("verification_source") @db.VarChar(50)
+  verifiedBy           BigInt?               @map("verified_by")
+  verifiedAt           DateTime?             @map("verified_at") @db.Timestamptz(6)
+  providerCheckoutId   String?               @unique(map: "uq_payments_provider_checkout_id") @map("provider_checkout_id") @db.VarChar(150)
+  rejectionReason      String?               @map("rejection_reason")
+  createdAt            DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  reservationExtension ReservationExtension? @relation(fields: [extensionId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  reservation          Reservation?          @relation(fields: [reservationId], references: [id], onDelete: Restrict, onUpdate: NoAction)
+  verifier             User?                 @relation(fields: [verifiedBy], references: [id], onUpdate: NoAction)
+  proof                PaymentProof?
+
+  @@unique([referenceNumber], map: "uq_paymongo_payment_reference", where: raw("((provider_checkout_id IS NOT NULL) AND (reference_number IS NOT NULL))"))
+  @@index([extensionId], map: "ix_payments_extension_id")
+  @@index([reservationId], map: "ix_payments_reservation_id")
+  @@index([verifiedBy], map: "ix_payments_verified_by")
+  @@map("tblpayments")
+}
+
+model PaymentProof {
+  paymentId BigInt  @id @map("payment_id")
+  image     Bytes
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "tblpayment_proofs_payment_id_fkey")
+
+  @@map("tblpayment_proofs")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ReservationChangeRequest {
+  id                       BigInt      @id @default(autoincrement())
+  reservationId            BigInt      @map("reservation_id")
+  requestedBy              BigInt      @map("requested_by")
+  requestType              String      @map("request_type") @db.VarChar(20)
+  requestedStartAt         DateTime?   @map("requested_start_at") @db.Timestamptz(6)
+  requestedEndAt           DateTime?   @map("requested_end_at") @db.Timestamptz(6)
+  requestedGuestCount      Int?        @map("requested_guest_count")
+  replacedItemId           BigInt?     @map("replaced_item_id")
+  requestedFacilityId      BigInt?     @map("requested_facility_id")
+  requestReason            String?     @map("request_reason")
+  requestStatus            String      @default("pending") @map("request_status") @db.VarChar(20)
+  requestedAgainstRevision BigInt      @map("requested_against_revision")
+  revision                 BigInt      @default(0)
+  createdAt                DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  reviewedAt               DateTime?   @map("reviewed_at") @db.Timestamptz(6)
+  reviewedBy               BigInt?     @map("reviewed_by")
+  reviewReason             String?     @map("review_reason")
+  requester                User        @relation("tblreservation_change_requests_requested_byTotblusers", fields: [requestedBy], references: [id], onUpdate: NoAction, map: "fk_change_requests_requester")
+  reservation              Reservation @relation(fields: [reservationId], references: [id], onUpdate: NoAction, map: "fk_change_requests_reservation")
+  replacedItem             ReservationItem? @relation(fields: [replacedItemId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_change_requests_replaced_item")
+  requestedFacility        Facility? @relation("RequestedFacility", fields: [requestedFacilityId], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_change_requests_requested_facility")
+  reviewer                 User?       @relation("tblreservation_change_requests_reviewed_byTotblusers", fields: [reviewedBy], references: [id], onDelete: Restrict, onUpdate: NoAction, map: "fk_change_requests_reviewer")
+
+  @@index([createdAt, id], map: "ix_change_requests_pending", where: raw("((request_status)::text = 'pending'::text)"))
+  @@index([requestedBy], map: "ix_change_requests_requested_by")
+  @@index([reservationId], map: "ix_change_requests_reservation")
+  @@index([reviewedBy], map: "ix_change_requests_reviewed_by")
+  @@map("tblreservation_change_requests")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ReservationExtension {
+  id              BigInt      @id @default(autoincrement())
+  reservationId   BigInt      @map("reservation_id")
+  previousEndAt   DateTime    @map("previous_end_at") @db.Timestamptz(6)
+  requestedEndAt  DateTime    @map("requested_end_at") @db.Timestamptz(6)
+  additionalHours Decimal     @map("additional_hours") @db.Decimal(6, 2)
+  extensionAmount Decimal     @map("extension_amount") @db.Decimal(12, 2)
+  currency        String      @default("PHP") @db.Char(3)
+  extensionStatus String      @default("pending") @map("extension_status") @db.VarChar(30)
+  revision        BigInt      @default(0)
+  requestReason   String?     @map("request_reason")
+  approvedAt      DateTime?   @map("approved_at") @db.Timestamptz(6)
+  createdAt       DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  payments        Payment[]
+  reservation     Reservation @relation(fields: [reservationId], references: [id], onUpdate: NoAction)
+
+  @@index([reservationId], map: "ix_reservation_extensions_reservation_id")
+  @@map("tblreservation_extensions")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+/// This table contains exclusion constraints and requires additional setup for migrations. Visit https://pris.ly/d/exclusion-constraints for more info.
+model ReservationItem {
+  id                BigInt                    @id @default(autoincrement())
+  reservationId     BigInt                    @map("reservation_id")
+  facilityId        BigInt                    @map("facility_id")
+  unitRateAtBooking Decimal                   @map("unit_rate_at_booking") @db.Decimal(12, 2)
+  currency          String                    @default("PHP") @db.Char(3)
+  rateUnit          String                    @map("rate_unit") @db.VarChar(50)
+  createdAt         DateTime                  @default(now()) @map("created_at") @db.Timestamptz(6)
+  blockingPeriod    Unsupported("tstzrange")? @map("blocking_period")
+  facility          Facility                  @relation(fields: [facilityId], references: [id], onUpdate: NoAction)
+  reservation       Reservation               @relation(fields: [reservationId], references: [id], onUpdate: NoAction)
+  replacementRequests ReservationChangeRequest[]
+
+  @@index([facilityId], map: "ix_reservation_items_facility_id")
+  @@index([reservationId], map: "ix_reservation_items_reservation_id")
+  @@map("tblreservation_items")
+}
+
+model ReservationStatusHistory {
+  id            BigInt      @id @default(autoincrement())
+  reservationId BigInt      @map("reservation_id")
+  oldStatus     String?     @map("old_status") @db.VarChar(30)
+  newStatus     String      @map("new_status") @db.VarChar(30)
+  changedBy     BigInt?     @map("changed_by")
+  changeReason  String?     @map("change_reason")
+  changedAt     DateTime    @default(now()) @map("changed_at") @db.Timestamptz(6)
+  actor         User?       @relation(fields: [changedBy], references: [id], onUpdate: NoAction)
+  reservation   Reservation @relation(fields: [reservationId], references: [id], onUpdate: NoAction)
+
+  @@index([changedBy], map: "ix_status_history_changed_by")
+  @@index([reservationId], map: "ix_status_history_reservation_id")
+  @@map("tblreservation_status_history")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model Reservation {
+  id                 BigInt                     @id @default(autoincrement())
+  referenceCode      String                     @unique @map("reference_code") @db.VarChar(50)
+  customerId         BigInt                     @map("customer_id")
+  touristCategoryId  BigInt?                    @map("tourist_category_id")
+  originLocationId   BigInt                     @map("origin_location_id")
+  bookedStartAt      DateTime                   @map("booked_start_at") @db.Timestamptz(6)
+  bookedEndAt        DateTime                   @map("booked_end_at") @db.Timestamptz(6)
+  guestCount         Int?                       @map("guest_count")
+  bookingChannel     String                     @map("booking_channel") @db.VarChar(50)
+  reservationStatus  String                     @default("pending") @map("reservation_status") @db.VarChar(30)
+  checkedInAt        DateTime?                  @map("checked_in_at") @db.Timestamptz(6)
+  checkedOutAt       DateTime?                  @map("checked_out_at") @db.Timestamptz(6)
+  confirmedAt        DateTime?                  @map("confirmed_at") @db.Timestamptz(6)
+  cancellationReason String?                    @map("cancellation_reason")
+  cancelledAt        DateTime?                  @map("cancelled_at") @db.Timestamptz(6)
+  createdAt          DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  scheduleRevision   BigInt                     @default(0) @map("schedule_revision")
+  bookingCharges     Json?                      @map("booking_charges")
+  submissionKey      String?                    @map("submission_key") @db.Uuid
+  payments           Payment[]
+  adminNotifications AdminNotification[]
+  changeRequests     ReservationChangeRequest[]
+  extensions         ReservationExtension[]
+  items              ReservationItem[]
+  statusHistory      ReservationStatusHistory[]
+  customer           Customer                   @relation(fields: [customerId], references: [id], onUpdate: NoAction)
+  originLocation     Location                   @relation(fields: [originLocationId], references: [id], onUpdate: NoAction)
+  touristCategory    TouristCategory?           @relation(fields: [touristCategoryId], references: [id], onUpdate: NoAction)
+
+  @@index([customerId], map: "ix_reservations_customer_id")
+  @@index([originLocationId], map: "ix_reservations_origin_location_id")
+  @@index([bookedStartAt, bookedEndAt], map: "ix_reservations_period")
+  @@index([touristCategoryId], map: "ix_reservations_tourist_category_id")
+  @@unique([customerId, submissionKey], map: "uq_reservations_customer_submission")
+  @@map("tblreservations")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ResortMapArea {
+  areaKey        String          @id @map("area_key")
+  areaName       String          @unique @map("area_name")
+  mediaPlacement MediaPlacement?
+
+  @@map("tblresort_map_areas")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model ResortSettings {
+  id                Int      @id @default(1) @db.SmallInt
+  publicName        String   @map("public_name")
+  publicDescription String?  @map("public_description")
+  publicAddress     String?  @map("public_address")
+  contactPhone      String?  @map("contact_phone") @db.VarChar(30)
+  contactEmail      String?  @map("contact_email") @db.VarChar(320)
+  bookingPolicyText String?  @map("booking_policy_text")
+  websiteCopy       Json?    @map("website_copy")
+  updatedAt         DateTime @default(now()) @map("updated_at") @db.Timestamptz(6)
+  updatedBy         BigInt?  @map("updated_by")
+  editor            User?    @relation(fields: [updatedBy], references: [id], onUpdate: NoAction, map: "fk_resort_settings_editor")
+
+  @@map("tblresort_settings")
+}
+
+model Role {
+  id          BigInt      @id @default(autoincrement())
+  roleName    String      @unique @map("role_name") @db.VarChar(80)
+  description String?
+  permissions String[]    @default([])
+  staffRoles  StaffRole[]
+
+  @@map("tblroles")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model StaffProfile {
+  id                         BigInt    @id @default(autoincrement())
+  userId                     BigInt    @unique @map("user_id")
+  staffStatus                String    @default("active") @map("staff_status") @db.VarChar(30)
+  createdAt                  DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  firstName                  String?   @map("first_name") @db.VarChar(100)
+  middleName                 String?   @map("middle_name") @db.VarChar(100)
+  lastName                   String?   @map("last_name") @db.VarChar(100)
+  suffix                     String?   @db.VarChar(20)
+  contactNumber              String?   @map("contact_number") @db.VarChar(30)
+  mustChangePassword         Boolean   @default(false) @map("must_change_password")
+  temporaryPasswordExpiresAt DateTime? @map("temporary_password_expires_at") @db.Timestamptz(6)
+  user                       User      @relation(fields: [userId], references: [id], onUpdate: NoAction)
+
+  @@map("tblstaff_profiles")
+}
+
+model StaffRole {
+  id         BigInt   @id @default(autoincrement())
+  userId     BigInt   @map("user_id")
+  roleId     BigInt   @map("role_id")
+  assignedBy BigInt?  @map("assigned_by")
+  assignedAt DateTime @default(now()) @map("assigned_at") @db.Timestamptz(6)
+  assigner   User?    @relation("tblstaff_roles_assigned_byTotblusers", fields: [assignedBy], references: [id], onUpdate: NoAction)
+  role       Role     @relation(fields: [roleId], references: [id], onUpdate: NoAction)
+  user       User     @relation("tblstaff_roles_user_idTotblusers", fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@unique([userId, roleId], map: "uq_staff_roles_user_role")
+  @@index([assignedBy], map: "ix_staff_roles_assigned_by")
+  @@index([roleId], map: "ix_staff_roles_role_id")
+  @@map("tblstaff_roles")
+}
+
+model TouristCategory {
+  id           BigInt        @id @default(autoincrement())
+  categoryName String        @unique @map("category_name") @db.VarChar(100)
+  isActive     Boolean?      @default(true) @map("is_active")
+  reservations Reservation[]
+
+  @@map("tbltourist_categories")
+}
+
+model UserSession {
+  id           BigInt   @id @default(autoincrement())
+  userId       BigInt   @map("user_id")
+  sessionToken String   @unique @map("session_token") @db.VarChar(512)
+  expiresAt    DateTime @map("expires_at") @db.Timestamptz(6)
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@index([userId], map: "ix_user_sessions_user_id")
+  @@map("tbluser_sessions")
+}
+
+/// This table contains check constraints and requires additional setup for migrations. Visit https://pris.ly/d/check-constraints for more info.
+model User {
+  id                  BigInt                     @id @default(autoincrement())
+  email               String                     @unique @db.VarChar(320)
+  displayName         String?                    @map("display_name") @db.VarChar(200)
+  emailVerified       Boolean                    @default(false) @map("email_verified")
+  accountStatus       String                     @default("active") @map("account_status") @db.VarChar(30)
+  createdAt           DateTime                   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime                   @default(now()) @map("updated_at") @db.Timestamptz(6)
+  auditLogs           AuditLog[]
+  authAccounts        AuthAccount[]
+  customer            Customer?
+  mediaAssets         MediaAsset[]
+  mediaPlacements     MediaPlacement[]
+  payments            Payment[]
+  requestsSubmitted   ReservationChangeRequest[] @relation("tblreservation_change_requests_requested_byTotblusers")
+  requestsReviewed    ReservationChangeRequest[] @relation("tblreservation_change_requests_reviewed_byTotblusers")
+  statusHistory       ReservationStatusHistory[]
+  settings            ResortSettings[]
+  staffProfile        StaffProfile?
+  roleAssignmentsMade StaffRole[]                @relation("tblstaff_roles_assigned_byTotblusers")
+  staffRoles          StaffRole[]                @relation("tblstaff_roles_user_idTotblusers")
+  sessions            UserSession[]
+  adminNotificationReads AdminNotificationRead[]
+
+  @@map("tblusers")
+}
+
+model AdminNotification {
+  id            BigInt                  @id @default(autoincrement())
+  kind          String                  @db.VarChar(16)
+  sourceId      BigInt                  @map("source_id")
+  reservationId BigInt                  @map("reservation_id")
+  createdAt     DateTime                @default(now()) @map("created_at") @db.Timestamptz(6)
+  reservation   Reservation             @relation(fields: [reservationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  reads         AdminNotificationRead[]
+
+  @@unique([kind, sourceId], map: "uq_admin_notification_source")
+  @@index([reservationId], map: "ix_admin_notifications_reservation")
+  @@index([kind, id(sort: Desc)], map: "ix_admin_notifications_kind_recent")
+  @@map("tbladmin_notifications")
+}
+
+model AdminNotificationRead {
+  userId         BigInt            @map("user_id")
+  notificationId BigInt            @map("notification_id")
+  readAt         DateTime          @default(now()) @map("read_at") @db.Timestamptz(6)
+  user           User              @relation(fields: [userId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+  notification   AdminNotification @relation(fields: [notificationId], references: [id], onDelete: Cascade, onUpdate: NoAction)
+
+  @@id([userId, notificationId])
+  @@index([notificationId], map: "ix_admin_notification_reads_notification")
+  @@map("tbladmin_notification_reads")
+}
+
+model FacilityCondition {
+  id              BigInt    @id @default(autoincrement())
+  facilityId      BigInt?   @map("facility_id")
+  startsOn        DateTime  @map("starts_on") @db.Date
+  endsOn          DateTime  @map("ends_on") @db.Date
+  advisory        String    @db.VarChar(500)
+  restrictBooking Boolean   @default(false) @map("restrict_booking")
+  facility        Facility? @relation(fields: [facilityId], references: [id], onDelete: NoAction, onUpdate: NoAction)
+
+  @@index([facilityId, startsOn, endsOn], map: "ix_facility_conditions_scope")
+  @@map("tblfacility_conditions")
+}

@@ -1,0 +1,340 @@
+import { expect, test, type Page } from '@playwright/test'
+import { Pool } from 'pg'
+import { dateLabel, manilaDate } from '../../src/lib/admin/report-filters'
+import { expectInsideViewport, expectPageFits, viewports } from './viewport'
+
+const state = process.env.RESPONSIVE_ADMIN_STATE
+const customerState = process.env.RESPONSIVE_CUSTOMER_STATE
+const database = process.env.RESPONSIVE_AVAILABILITY_DATABASE_URL
+const day = '2026-11-23'
+const anchor = '2026-11-24'
+const path = '/admin/availability?date=' + anchor
+const roomA = 'Fixture Schedule Room A'
+const roomB = 'Fixture Schedule Room B'
+const bookingBlock = (page: Page, code: string) => page.getByRole('button', { name: new RegExp('^' + code + ',') })
+const filterButton = (page: Page) => page.getByRole('button', { name: /^Filters/ })
+const dateDialog = (page: Page) => page.getByRole('dialog', { name: 'Select date range' })
+const calendarDay = (page: Page, date: string) => page.getByRole('button', {
+  name: dateLabel(date, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), exact: true,
+})
+
+test.use({ storageState: state, reducedMotion: 'reduce' })
+
+function scheduleFixture() {
+  const url = new URL(database!)
+  expect(['localhost', '127.0.0.1', '[::1]']).toContain(url.hostname)
+  expect(url.pathname).toMatch(/^\/angeland_schedule_[0-9a-f]{10}$/)
+  return new Pool({ connectionString: url.href })
+}
+
+test('resource calendar and booking details fit the standard widths', async ({ page }, testInfo) => {
+  test.skip(!state || !database, 'Use the isolated schedule fixture and an Administrator session.')
+  await page.goto(path)
+  const timeline = page.getByRole('region', { name: 'Facility timeline' })
+  await expect(page.getByRole('button', { name: 'Week', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  for (const viewport of viewports) {
+    await page.setViewportSize(viewport)
+    await expectPageFits(page, `facility schedule ${viewport.width}px`)
+    const dateButton = page.getByLabel('Calendar date')
+    await dateButton.click()
+    await expectInsideViewport(dateDialog(page))
+    await expectInsideViewport(dateDialog(page).getByRole('button', { name: 'Apply date range' }))
+    await expect(calendarDay(page, day)).toHaveAttribute('aria-pressed', 'true')
+    await expect(calendarDay(page, '2026-11-29')).toHaveAttribute('aria-pressed', 'true')
+    await expect(calendarDay(page, anchor)).toHaveAttribute('data-in-range', 'true')
+    if ([390, 768, 1920].includes(viewport.width)) await page.screenshot({ path: testInfo.outputPath(`date-picker-${viewport.width}.png`) })
+    await page.keyboard.press('Escape')
+    await expect(dateButton).toBeFocused()
+    if (viewport.width < 768) {
+      await expect(timeline).toBeHidden()
+      await expect(page.getByLabel('Agenda date')).toHaveValue(anchor)
+    } else {
+      await expect(timeline).toBeVisible()
+      await expect(timeline.getByRole('region', { name: 'Rooms & Huts' })).toBeVisible()
+      if (viewport.width === 768) {
+        const name = timeline.getByRole('heading', { name: roomA, exact: true })
+        const before = await name.boundingBox()
+        await timeline.evaluate(element => { element.scrollLeft = 1000; element.scrollTop = 80 })
+        const after = await name.boundingBox()
+        expect(after?.x).toBeCloseTo(before!.x)
+        expect(Math.abs((await timeline.locator('.facility-calendar-grid-header').boundingBox())!.y - (await timeline.boundingBox())!.y)).toBeLessThanOrEqual(1)
+        await timeline.evaluate(element => { element.scrollLeft = 0; element.scrollTop = 0 })
+      }
+    }
+    if ([390, 1920].includes(viewport.width)) {
+      await page.evaluate(() => window.scrollTo(0, 0))
+      await page.screenshot({ path: testInfo.outputPath(`calendar-${viewport.width}.png`) })
+    }
+    if ([320, 390, 768, 1366, 1920].includes(viewport.width)) {
+      const block = bookingBlock(page, 'CAL-MULTI')
+      await block.focus()
+      await block.press('Enter')
+      const details = page.getByRole('dialog', { name: 'Reservation CAL-MULTI' })
+      await expect(details).toBeVisible()
+      await expectInsideViewport(details)
+      await expect.poll(async () => (await details.boundingBox())?.width).toBeGreaterThan(245)
+      await expectInsideViewport(details.getByRole('link', { name: 'View Reservation' }))
+      await expect(details).toContainText('Overnight · 46 hr · 4 Pax')
+      await expect(details).toContainText('26 Nov 2026')
+      await page.screenshot({ path: testInfo.outputPath(`schedule-${viewport.width}.png`) })
+      await page.keyboard.press('Escape')
+      await expect(details).toHaveCount(0)
+      await expect(block).toBeFocused()
+    }
+  }
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.getByRole('button', { name: 'Previous agenda day' }).click()
+  await expect(page.getByLabel('Agenda date')).toHaveValue(day)
+  await expect(bookingBlock(page, 'CAL-DAY')).toBeVisible()
+  await page.getByRole('button', { name: 'Next agenda day' }).click()
+  await expect(page.getByLabel('Agenda date')).toHaveValue(anchor)
+  await page.getByLabel('Calendar date').click()
+  await dateDialog(page).getByRole('button', { name: 'Today', exact: true }).click()
+  await expect(page.getByLabel('Calendar date')).toContainText(dateLabel(manilaDate()))
+  await expect(page).toHaveURL(/view=day/)
+  await expect(page.getByLabel('Agenda date')).toHaveCount(0)
+})
+
+test('Admin date picker matches Customer History and Customer ranges still apply', async ({ page, browser }, testInfo) => {
+  test.skip(!state || !customerState, 'Use isolated Administrator and Customer sessions.')
+  const context = await browser.newContext({ storageState: customerState, viewport: { width: 390, height: 844 } })
+  try {
+    const customer = await context.newPage()
+    await customer.goto(`/customer/reservations?tab=history&from=${anchor}`)
+    await filterButton(customer).click()
+    await expect(calendarDay(customer, anchor)).toHaveAttribute('aria-pressed', 'true')
+    await customer.screenshot({ path: testInfo.outputPath('customer-history-date-picker.png') })
+    await page.setViewportSize({ width: 390, height: 844 })
+    await page.goto(path)
+    await page.getByLabel('Calendar date').click()
+    await calendarDay(page, anchor).click()
+    const styles = (target: Page) => calendarDay(target, anchor).evaluate(element => {
+      const { backgroundColor, borderRadius, color, fontSize, minHeight } = getComputedStyle(element)
+      return { backgroundColor, borderRadius, color, fontSize, minHeight }
+    })
+    await expect(calendarDay(page, anchor)).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => styles(page)).toEqual(await styles(customer))
+    await calendarDay(customer, day).click()
+    await calendarDay(customer, anchor).click()
+    await expect(calendarDay(customer, day)).toHaveAttribute('aria-pressed', 'true')
+    await expect(calendarDay(customer, anchor)).toHaveAttribute('aria-pressed', 'true')
+    await customer.getByRole('button', { name: 'Apply filters' }).click()
+    await expect(customer).toHaveURL(/tab=history&from=2026-11-23&to=2026-11-24/)
+  } finally { await context.close() }
+})
+
+test('custom ranges retain inclusive columns across weeks, months and years', async ({ page }, testInfo) => {
+  test.skip(!state || !database, 'Use the isolated schedule fixture and an Administrator session.')
+  await page.setViewportSize({ width: 1280, height: 800 })
+  await page.goto(path)
+  const dateButton = page.getByLabel('Calendar date')
+  const picker = dateDialog(page)
+  const timeline = page.getByRole('region', { name: 'Facility timeline' })
+  const headers = timeline.locator('.facility-calendar-column-label')
+  const apply = () => picker.getByRole('button', { name: 'Apply date range' }).click()
+
+  await dateButton.click()
+  await calendarDay(page, '2026-11-22').click()
+  await calendarDay(page, '2026-11-28').click()
+  await apply()
+  await expect(headers).toHaveCount(7)
+  await expect(headers.first()).toHaveAttribute('data-date', '2026-11-22')
+  await expect(headers.last()).toHaveAttribute('data-date', '2026-11-28')
+  await dateButton.click()
+  await calendarDay(page, '2026-11-01').click()
+  await calendarDay(page, '2026-11-30').click()
+  await expect(calendarDay(page, anchor)).toHaveCSS('background-color', 'rgb(237, 245, 233)')
+  await apply()
+  await expect(headers).toHaveCount(30)
+  await dateButton.click()
+  await expect(calendarDay(page, '2026-11-01')).toHaveAttribute('aria-pressed', 'true')
+  await expect(calendarDay(page, '2026-11-30')).toHaveAttribute('aria-pressed', 'true')
+  await page.screenshot({ path: testInfo.outputPath('november-range.png') })
+  await calendarDay(page, day).click()
+  await picker.getByRole('button', { name: 'Next month' }).click()
+  await picker.getByRole('button', { name: 'Next month' }).click()
+  await calendarDay(page, '2027-01-03').click()
+  await expect(picker.getByRole('status')).toHaveText('23 Nov 2026 – 3 Jan 2027')
+  await apply()
+  await expect(headers).toHaveCount(42)
+  await expect(headers.last()).toHaveAttribute('data-date', '2027-01-03')
+  await expect(headers.last()).toContainText('3 Jan 2027')
+  await expect(bookingBlock(page, 'CAL-MULTI')).toBeVisible()
+  await timeline.evaluate(element => { element.scrollLeft = element.scrollWidth })
+  await expectInsideViewport(headers.last())
+  await expectInsideViewport(timeline.getByRole('heading', { name: roomA, exact: true }))
+  await expectPageFits(page, 'cross-year schedule')
+  await dateButton.click()
+  await picker.getByRole('button', { name: 'Today', exact: true }).click()
+  await expect(page).toHaveURL(url => url.searchParams.get('date') === manilaDate() && !url.searchParams.has('from'))
+  await expect(headers).toHaveCount(6)
+
+  const facility = await page.getByRole('combobox', { name: 'Facility', exact: true }).locator('option').filter({ hasText: roomA }).getAttribute('value')
+  await page.goto(`/admin/availability?from=${day}&to=2029-11-22&facility=${facility}`)
+  await expect(headers).toHaveCount(1096)
+  await timeline.evaluate(element => { element.scrollLeft = element.scrollWidth })
+  await expectInsideViewport(headers.last())
+  await expect(headers.last()).toContainText('22 Nov 2029')
+  await expectPageFits(page, 'three-year facility schedule')
+})
+
+test('calendar navigation and display filters preserve actual holds', async ({ page }, testInfo) => {
+  test.skip(!state || !database, 'Use the isolated schedule fixture and an Administrator session.')
+  await page.setViewportSize({ width: 1920, height: 1080 })
+  await page.goto(path)
+  const start = await page.evaluate(() => performance.timeOrigin)
+  const timeline = page.getByRole('region', { name: 'Facility timeline' })
+  const row = timeline.getByRole('article', { name: roomA, exact: true })
+  const slot = row.locator(`[data-date="${day}"] [data-availability]`)
+  await expect(slot).toHaveText('Fully Booked')
+  await expect(bookingBlock(page, 'CAL-OVERLAP')).toHaveCSS('border-top-style', 'dashed')
+  await expect(bookingBlock(page, 'CAL-DAY')).toBeVisible()
+  await expect(timeline.getByRole('article', { name: 'Fixture Schedule Maintenance' }).getByText('Maintenance', { exact: true }).first()).toBeVisible()
+
+  await page.getByRole('button', { name: 'Overnight', exact: true }).click()
+  await expect(bookingBlock(page, 'CAL-DAY')).toHaveCount(0)
+  await expect(slot).toHaveText('Fully Booked')
+  await expect(row.locator('.facility-calendar-holds span').first()).toBeVisible()
+  await filterButton(page).click()
+  const filters = page.getByRole('dialog', { name: 'Calendar filters' })
+  await filters.getByLabel('Facility category').selectOption('rooms')
+  await expect(page).toHaveURL(/category=rooms/)
+  await filters.getByLabel('Reservation status').selectOption('pending')
+  await expect(bookingBlock(page, 'CAL-MULTI')).toHaveCount(0)
+  await expect(slot).toHaveText('Fully Booked')
+  await expectInsideViewport(filters)
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Calendar date').click()
+  await calendarDay(page, day).click()
+  await calendarDay(page, anchor).click()
+  await expect(page).toHaveURL(/date=2026-11-24/)
+  await dateDialog(page).getByRole('button', { name: 'Apply date range' }).click()
+  await expect(page).toHaveURL(/from=2026-11-23&to=2026-11-24&category=rooms&status=pending&visit=overnight/)
+  await expect(slot).toHaveText('Fully Booked')
+  await expect(bookingBlock(page, 'CAL-DAY')).toHaveCount(0)
+  await filterButton(page).click()
+  await filters.getByRole('button', { name: 'Reset filters' }).click()
+  await expect(filters.getByLabel('Reservation status')).toHaveValue('')
+  await page.keyboard.press('Escape')
+  await expect(bookingBlock(page, 'CAL-MULTI')).toBeVisible()
+
+  await page.getByRole('combobox', { name: 'Facility', exact: true }).selectOption({ label: roomA })
+  await expect(timeline.getByRole('article')).toHaveCount(1)
+  await filterButton(page).click()
+  await filters.getByLabel('Availability for this period').selectOption('available')
+  await expect(page.getByRole('heading', { name: 'No facilities match these filters' })).toBeVisible()
+  await filters.getByRole('button', { name: 'Reset filters' }).click()
+  await page.keyboard.press('Escape')
+
+  await page.getByRole('button', { name: 'Month', exact: true }).click()
+  await expect(timeline.locator('.facility-calendar-column-label')).toHaveCount(30)
+  await expectPageFits(page, 'November facility calendar')
+  await page.getByRole('button', { name: 'Next period' }).click()
+  await expect(page.getByLabel('Calendar date')).toContainText('1 Dec 2026')
+  await page.getByRole('button', { name: 'Previous period' }).click()
+  await expect(page.getByLabel('Calendar date')).toContainText('1 Nov 2026')
+  await page.getByLabel('Calendar date').click()
+  const picker = dateDialog(page)
+  await picker.getByRole('button', { name: 'Next month' }).click()
+  await expect(picker.getByText('December 2026')).toBeVisible()
+  await calendarDay(page, '2026-12-05').click()
+  await expect(calendarDay(page, '2026-12-05')).toHaveAttribute('aria-pressed', 'true')
+  await page.keyboard.press('Escape')
+  await page.getByLabel('Calendar date').click()
+  await expect(picker.getByText('November 2026')).toBeVisible()
+  await expect(calendarDay(page, '2026-11-01')).toHaveAttribute('aria-pressed', 'true')
+  await calendarDay(page, day).click()
+  await picker.getByRole('button', { name: 'Next month' }).click()
+  await calendarDay(page, '2026-12-05').click()
+  await picker.getByRole('button', { name: 'Apply date range' }).click()
+  await expect(page).toHaveURL(/from=2026-11-23&to=2026-12-05&view=month/)
+  await expect(timeline.locator('.facility-calendar-column-label')).toHaveCount(13)
+  await expect(timeline.locator('.facility-calendar-column-label').last()).toHaveAttribute('data-date', '2026-12-05')
+  await expect(bookingBlock(page, 'CAL-MULTI')).toBeVisible()
+  await page.getByRole('button', { name: 'Day', exact: true }).click()
+  await page.getByLabel('Calendar date').click()
+  await calendarDay(page, day).click()
+  await picker.getByRole('button', { name: 'Apply date range' }).click()
+  await expect(timeline.locator('.facility-calendar-column-label')).toHaveCount(6)
+  await expect(bookingBlock(page, 'CAL-DAY')).toBeVisible()
+  expect(await page.evaluate(() => performance.timeOrigin)).toBe(start)
+  await page.screenshot({ path: testInfo.outputPath('day.png') })
+  await bookingBlock(page, 'CAL-DAY').click()
+  await page.getByRole('link', { name: 'View Reservation' }).click()
+  await expect(page).toHaveURL(/\/admin\/reservations\?status=all&customer=\d+&q=CAL-DAY/)
+  await expect(page.getByRole('heading', { name: 'CAL-DAY' })).toBeVisible()
+})
+
+test('committed booking updates refresh the same calendar without changing filters', async ({ page, playwright, baseURL }) => {
+  test.skip(!state || !database, 'Use the isolated schedule fixture and an Administrator session.')
+  const db = scheduleFixture()
+  const anonymous = await playwright.request.newContext({ baseURL, storageState: { cookies: [], origins: [] } })
+  try {
+    const response = await anonymous.get('/api/admin/availability/events', { timeout: 5000 })
+    expect(response.status()).toBe(401)
+    const stream = page.waitForResponse('**/api/admin/availability/events', { timeout: 10000 })
+    await page.goto(path + '&view=day&visit=day_tour', { waitUntil: 'domcontentloaded' })
+    expect((await stream).status()).toBe(200)
+    const periodUrl = page.url()
+    const timeline = page.getByRole('region', { name: 'Facility timeline' })
+    const row = timeline.getByRole('article', { name: roomB, exact: true })
+    const slot = row.locator(`[data-date="${anchor}"]`)
+    const booking = bookingBlock(page, 'CAL-LIVE')
+    await expect(booking).toHaveAttribute('data-booking-status', 'pending')
+    await expect(slot).toContainText('Available')
+    const listener = await db.connect()
+    try {
+      await listener.query('LISTEN angeland_analytics')
+      await expect.poll(async () => (await listener.query(`SELECT EXISTS (
+        SELECT 1 FROM pg_stat_activity WHERE pid <> pg_backend_pid() AND query LIKE 'LISTEN angeland_website%'
+      ) AS ready`)).rows[0].ready).toBe(true)
+    } finally { listener.release() }
+
+    const change = (status: string) => db.query('UPDATE public.tblreservations SET reservation_status = $1 WHERE reference_code = $2', [status, 'CAL-LIVE'])
+    await change('confirmed')
+    await expect(booking).toHaveAttribute('data-booking-status', 'confirmed')
+    await expect(slot).toContainText('Fully Booked')
+    await change('checked_in')
+    await expect(booking).toHaveAttribute('data-booking-status', 'checked_in')
+    await db.query(`UPDATE public.tblreservations SET booked_end_at = booked_end_at + interval '2 hours' WHERE reference_code = 'CAL-LIVE'`)
+    await expect(booking).toHaveAccessibleName(/7:00 PM/)
+    await change('cancelled')
+    await expect(booking).toHaveAttribute('data-booking-status', 'cancelled')
+    await expect(slot).toContainText('Available')
+    await db.query(`UPDATE public.tblreservations SET booked_start_at = booked_start_at + interval '1 day', booked_end_at = booked_end_at + interval '1 day' WHERE reference_code = 'CAL-LIVE'`)
+    await expect(booking).toHaveCount(0)
+    await expect(page).toHaveURL(periodUrl)
+    await expect(page.getByRole('button', { name: 'Day Tour', exact: true })).toHaveAttribute('aria-pressed', 'true')
+  } finally {
+    await anonymous.dispose()
+    await db.end()
+  }
+})
+
+test('schedule skeleton and retry distinguish loading from unavailable data', async ({ page }) => {
+  test.skip(!state || !database, 'Use the isolated schedule fixture and an Administrator session.')
+  const db = scheduleFixture()
+  try {
+    const lock = await db.connect()
+    try {
+      await lock.query('BEGIN; LOCK TABLE public.tblreservation_items IN ACCESS EXCLUSIVE MODE')
+      await page.goto(path, { waitUntil: 'commit' })
+      await expect(page.locator('[data-reservation-skeleton="availability"]:visible')).toBeVisible()
+      await expect(page.getByRole('navigation', { name: 'Reservation sections' })).toBeVisible()
+      await expect(page.getByRole('heading', { name: 'No facilities match these filters' })).toHaveCount(0)
+    } finally {
+      await lock.query('ROLLBACK')
+      lock.release()
+    }
+    await expect(bookingBlock(page, 'CAL-MULTI')).toBeVisible()
+    await db.query('ALTER TABLE public.tblreservation_items RENAME TO fixture_unavailable_schedule_items')
+    try {
+      await page.goto(path)
+      await expect(page.getByRole('alert').filter({ hasText: 'Reservation information could not be loaded.' })).toBeVisible()
+    } finally {
+      await db.query('ALTER TABLE public.fixture_unavailable_schedule_items RENAME TO tblreservation_items')
+    }
+    await page.getByRole('button', { name: 'Try again' }).click()
+    await expect(bookingBlock(page, 'CAL-MULTI')).toBeVisible()
+  } finally { await db.end() }
+})

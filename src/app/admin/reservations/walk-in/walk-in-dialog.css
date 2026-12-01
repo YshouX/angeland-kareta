@@ -1,0 +1,12 @@
+.walk-in-dialog {
+  --walk-in-inline-margin: max(8px, env(safe-area-inset-left), env(safe-area-inset-right));
+  --walk-in-block-margin: max(8px, env(safe-area-inset-top), env(safe-area-inset-bottom));
+  max-width: min(54rem, calc(100% - 2 * var(--walk-in-inline-margin)));
+  max-height: calc(100dvh - 2 * var(--walk-in-block-margin));
+  height: min(39rem, calc(100dvh - 2 * var(--walk-in-block-margin)));
+  transition: none;
+}
+
+.walk-in-fields {
+  scrollbar-gutter: stable;
+}

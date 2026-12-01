@@ -1,0 +1,33 @@
+@media (prefers-reduced-motion: no-preference) {
+  .admin-role-outcome[data-state="open"] {
+    animation: admin-role-outcome-in 180ms ease-out both;
+  }
+
+  .admin-role-success-mark {
+    animation: admin-role-check-reveal 380ms cubic-bezier(.2, .65, .3, 1) both;
+  }
+
+  .admin-role-success-mark path {
+    stroke-dasharray: 24;
+    animation: admin-role-check-draw 360ms cubic-bezier(.25, .6, .35, 1) 60ms both;
+  }
+
+  .admin-role-undo-ring {
+    transition: stroke-dashoffset 100ms linear;
+  }
+}
+
+@keyframes admin-role-outcome-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes admin-role-check-reveal {
+  from { transform: scale(.82); opacity: .6; }
+  to { transform: scale(1); opacity: 1; }
+}
+
+@keyframes admin-role-check-draw {
+  from { stroke-dashoffset: 24; }
+  to { stroke-dashoffset: 0; }
+}

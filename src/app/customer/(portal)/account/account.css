@@ -1,0 +1,5 @@
+.my-account { overflow-wrap: anywhere; }
+.account-profile-form :is(input, select, button) { scroll-margin-block: 12px var(--customer-nav-clearance); }
+@media (width < 48rem) {
+  .account-profile-form :is(input, select) { font-size: 16px; }
+}
