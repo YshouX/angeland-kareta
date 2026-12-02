@@ -1,5 +1,5 @@
 import Link from 'next/link'
-import Image from 'next/image'
+import { LoadingImage } from '@/components/shared/loading-image'
 import { AlertCircle, ArrowRight, Banknote, CalendarDays, ChevronLeft, ChevronRight, CircleCheck, CirclePercent, ClipboardList, Clock3, FileImage, House, Info, LogIn, LogOut, ReceiptText, SearchX, Smartphone, Wallet, type LucideIcon } from 'lucide-react'
 import type { ReactNode } from 'react'
 import { paymentProgressPercent, pesos } from '@/lib/customer/balance'
@@ -223,7 +223,8 @@ export function TransactionPanel({ data, filters, submitted, checkoutEnabled, wa
     {wallet && <section className="payment-panel-section">
       <h3>Proof of payment</h3>
       {payment.proof ? <a className="payment-proof-link" href={proofPath(id)} target="_blank" rel="noopener noreferrer">
-        <Image src={proofPath(id)} width={400} height={250} alt="Uploaded proof of payment" unoptimized />
+        <LoadingImage src={proofPath(id)} alt="Uploaded proof of payment" fill unoptimized className="object-contain"
+          frameClassName="aspect-[8/5] max-h-[230px] w-full overflow-hidden rounded-field bg-explore" fallback="Proof image unavailable" />
         <span>Open full image <ChevronRight size={15} aria-hidden="true" /></span>
       </a> : <div className="payment-proof-placeholder"><FileImage size={22} aria-hidden="true" />No proof image recorded</div>}
     </section>}

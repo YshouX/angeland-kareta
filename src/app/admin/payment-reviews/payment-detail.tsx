@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto'
-import Image from 'next/image'
+import { LoadingImage } from '@/components/shared/loading-image'
 import Link from 'next/link'
 import { Banknote, CalendarClock, CalendarDays, CircleCheck, ClipboardList, Clock, House, Info, Maximize2,
   ReceiptText, UserRound, UserRoundCheck, Wallet, X, type LucideIcon } from 'lucide-react'
@@ -147,8 +147,8 @@ export async function TransactionDetail({ id, canCash, canReview }: { id: bigint
         </a>
       </div>
       {payment.referenceNumber && <p className="wrap-anywhere text-sm text-muted">Transfer reference · {payment.referenceNumber}</p>}
-      <Image src={proofHref} alt="Customer-submitted payment proof" width={560} height={280} unoptimized
-        className="h-56 w-full rounded-field border border-line bg-explore object-contain" />
+      <LoadingImage src={proofHref} alt="Customer-submitted payment proof" fill unoptimized className="object-contain"
+        frameClassName="h-56 w-full overflow-hidden rounded-field border border-line bg-explore" fallback="Proof image unavailable" />
     </section>}
     {actionable && (cash ? canCash : canReview) && <ReviewForm key={String(id)} id={String(id)} cashAmount={cash ? payment.amount.toFixed(2) : undefined} amount={amount} />}
   </>

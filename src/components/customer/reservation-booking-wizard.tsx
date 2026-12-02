@@ -4,6 +4,7 @@ import { useRouter } from 'next/navigation'
 import { useEffect, useRef, useState, useTransition, type FormEvent } from 'react'
 import { Banknote, CalendarDays, Check, ChevronLeft, ChevronRight, ClipboardCheck, Coins, House, ImagePlus, ReceiptText, Users, Wallet } from 'lucide-react'
 import { quoteBooking } from '@/app/customer/(portal)/facilities/book/actions'
+import { LoadingImage } from '@/components/shared/loading-image'
 import { Skeleton } from '@/components/ui/skeleton'
 import { dateLabel } from '@/lib/admin/report-filters'
 import { pesos } from '@/lib/customer/balance'
@@ -329,7 +330,7 @@ export function ReservationBookingWizard({ submissionKey, today, facility, initi
 }
 
 function ProofImage({ preview }: { preview: string }) {
-  // The customer is previewing a local file before uploading it.
-  // eslint-disable-next-line @next/next/no-img-element
-  return <img src={preview} alt="Proof of payment preview" className="max-h-60 w-fit max-w-full rounded-lg border border-line object-contain" />
+  return <LoadingImage src={preview} alt="Proof of payment preview" fill unoptimized className="object-contain"
+    frameClassName="aspect-[8/5] max-h-60 w-full max-w-sm overflow-hidden rounded-lg border border-line bg-explore"
+    fallback="Proof image unavailable" />
 }

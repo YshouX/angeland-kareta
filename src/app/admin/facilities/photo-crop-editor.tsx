@@ -59,6 +59,7 @@ export function PhotoCropEditor({ source, savedCrop, crop, setCrop, disabled, on
   ) : 0
   const imageWidth = size ? size.width * scale : 0
   const imageHeight = size ? size.height * scale : 0
+  const waiting = !crop && !failed
   const enabled = Boolean(size && scale) && !disabled
 
   useEffect(() => {
@@ -124,7 +125,7 @@ export function PhotoCropEditor({ source, savedCrop, crop, setCrop, disabled, on
     <div className="grid min-w-0 gap-2">
       <h4 className="text-sm font-bold text-forest">Crop workspace</h4>
       <p id={help} className="text-sm text-muted">Drag the selection or its handles. Use the arrow keys for fine changes and Shift for larger steps.</p>
-      <div ref={workspace} role="group" aria-label="Crop workspace" aria-describedby={help}
+      <div ref={workspace} role="group" aria-label="Crop workspace" aria-describedby={help} aria-busy={waiting}
         data-landscape={size ? size.width >= size.height : undefined}
         className="photo-crop-workspace relative overflow-auto overscroll-contain rounded-field border border-line bg-explore">
         <div className="grid place-items-center" style={{ width: Math.max(viewportSize?.width ?? 0, imageWidth + inset * 2),
@@ -160,7 +161,7 @@ export function PhotoCropEditor({ source, savedCrop, crop, setCrop, disabled, on
             </>}
           </div>
         </div>
-        {!crop && !failed && <Skeleton className="pointer-events-none absolute inset-0 rounded-none" />}
+        {waiting && <Skeleton className="pointer-events-none absolute inset-0 rounded-[inherit] bg-line" />}
       </div>
       <div className="flex items-start gap-2 text-sm text-muted">
         <Info size={16} className="mt-0.5 shrink-0" aria-hidden />
@@ -187,13 +188,13 @@ export function PhotoCropEditor({ source, savedCrop, crop, setCrop, disabled, on
     </div>
     <div className="grid min-w-0 gap-2 md:sticky md:top-0">
       <h4 className="text-sm font-bold text-forest">Final preview</h4>
-      <div className="relative mx-auto aspect-video w-full overflow-hidden rounded-field bg-white shadow-[0_0_0_1px_var(--color-line)]"
+      <div aria-busy={waiting} className="relative mx-auto aspect-video w-full overflow-hidden rounded-field bg-white shadow-[0_0_0_1px_var(--color-line)]"
         style={previewRatio ? { aspectRatio: previewRatio, width: 'min(100%, ' + 18 * previewRatio + 'rem)' } : undefined}>
         {original && crop && size && pixels &&
           // eslint-disable-next-line @next/next/no-img-element -- Match the original used in the editor and export.
           <img src={source} alt="Final crop preview" draggable={false} className="pointer-events-none absolute max-w-none"
             style={photoPosition(original, pixels, size, crop.rotation)} />}
-        {!crop && !failed && <Skeleton className="absolute inset-0 rounded-none" />}
+        {waiting && <Skeleton className="pointer-events-none absolute inset-0 rounded-[inherit] bg-line" />}
       </div>
     </div>
   </div>

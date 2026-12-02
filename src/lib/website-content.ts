@@ -1,6 +1,6 @@
 import type { FacilityImage } from '@/lib/customer/facility-options'
 import { resortMaps } from '@/data/facilities'
-import { facilityPhotoAspect } from './facility-photo-crop'
+import { facilityPhotoAspect, type PhotoSize } from './facility-photo-crop'
 
 export const websiteTabs = ['branding', 'landing', 'gallery', 'location', 'authentication'] as const
 export type WebsiteTab = (typeof websiteTabs)[number]
@@ -57,7 +57,7 @@ export const defaultSlides = [
 ]
 export type WebsiteMedia = {
   logo?: FacilityImage; hero?: FacilityImage; gallery: FacilityImage[]; slides: FacilityImage[];
-  maps: Partial<Record<MapArea, FacilityImage>>
+  maps: Partial<Record<MapArea, FacilityImage & { dimensions?: PhotoSize }>>
 }
 export type PublicWebsite = WebsiteMedia & { copy: WebsiteCopy }
 export const defaultWebsite: PublicWebsite = { copy: websiteDefaults, gallery: defaultGallery, slides: defaultSlides, maps: {} }
