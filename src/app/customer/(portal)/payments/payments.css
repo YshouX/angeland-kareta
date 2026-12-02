@@ -147,7 +147,6 @@
   display: grid; justify-items: start; gap: 7px; border: 1px solid #dce1d3; padding: 7px;
   border-radius: 9px; color: #155a3a; font-size: 13px; font-weight: 700;
 }
-.payment-proof-link img { width: 100%; max-height: 230px; object-fit: contain; background: #f3f5ed; border-radius: 6px; }
 .payment-proof-link span { display: flex; gap: 2px; align-items: center; }
 .payment-proof-placeholder { display: flex; align-items: center; gap: 8px; background: #f3f5ed; color: #596456; padding: 14px 10px; border-radius: 8px; }
 .payment-panel .payment-wallet-form, :is(.payment-panel, .payment-details-dialog) .payment-actions-form { display: grid; gap: 8px; padding-top: 10px; margin: 0; }

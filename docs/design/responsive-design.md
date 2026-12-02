@@ -149,6 +149,10 @@ dialogs, photos, and details panels.
 - Use the [shared Skeleton component](../../src/components/ui/skeleton.tsx)
   and match the expected structure, dimensions, and responsive layout.
   Reserve image space and keep navigation and unaffected controls interactive.
+- Use the [shared image frame](../../src/components/shared/loading-image.tsx)
+  for website and workspace images. Its skeleton sits behind the image so a
+  decoded hero can paint before hydration. Reserve map space with saved crop
+  dimensions where available, and keep fallback content in the same frame.
 - Replace only the loading content. Show empty or error states after the
   request resolves. Respect reduced motion, keep skeleton shapes out of the
   accessibility tree, and provide a concise accessible loading status.

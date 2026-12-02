@@ -30,6 +30,10 @@ export function readFacilityCrop(value: unknown): FacilityCrop | null {
   return { x, y, zoom, rotation }
 }
 
+export function photoCropSize(crop: FacilityCrop | null): PhotoSize | undefined {
+  if (crop && 'box' in crop) return { width: Math.round(crop.box.width), height: Math.round(crop.box.height) }
+}
+
 export function rotatedPhotoSize(size: PhotoSize, angle: number): PhotoSize {
   return angle % 180 ? { width: size.height, height: size.width } : size
 }

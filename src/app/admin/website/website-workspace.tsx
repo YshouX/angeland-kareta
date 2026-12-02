@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import type { WebsiteGalleries } from '@/lib/admin/website'
 import { resortMaps } from '@/data/facilities'
+import { photoCropSize } from '@/lib/facility-photo-crop'
 import {
   bundledLogo, bundledPark, isMapArea, mapAreas, websiteAspect, websiteFields, websiteNameLimit, websitePhotoLimit, websiteTabs,
   type CopySection, type WebsiteCopy, type WebsiteScope, type WebsiteTab,
@@ -116,6 +117,7 @@ export function WebsiteWorkspace({ copy, revisions, galleries }: { copy: Website
     location: galleries.agos.photos[0]?.image ?? { url: `/${resortMaps.agos.src}`, alt: 'Pook Agos map' },
   }
 
+  const mapSize = photoCropSize(galleries.agos.photos[0]?.crop ?? null) ?? resortMaps.agos
   const publishedMap = section === 'location' && !dirty
   const publishedPhoto = !dirty && (section === 'landing' || section === 'gallery')
 
@@ -171,7 +173,7 @@ export function WebsiteWorkspace({ copy, revisions, galleries }: { copy: Website
               <span className="font-bold text-forest">{dirty ? 'Draft preview' : 'Published preview'}</span>
               <div className={previews[section] ? 'grid min-w-0 gap-3 @min-[27rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @min-[27rem]:items-center' : ''}>
                 {previews[section] && <FacilityPhoto photo={previews[section]} fit={publishedPhoto ? 'cover' : section === 'location' ? 'contain' : undefined}
-                  dimensions={publishedMap ? resortMaps.agos : undefined}
+                  dimensions={publishedMap ? mapSize : undefined}
                   imageClassName={publishedMap ? 'block h-auto w-auto max-w-full' : undefined}
                   className={publishedMap ? 'relative w-fit max-w-full overflow-hidden rounded-field bg-sage'
                     : 'relative aspect-video w-full overflow-hidden rounded-field bg-sage'} />}

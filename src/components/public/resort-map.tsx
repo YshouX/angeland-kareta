@@ -1,7 +1,7 @@
 'use client'
 
 import { useCallback, useEffect, useRef, useState, type PointerEvent } from 'react'
-import Image from 'next/image'
+import { LoadingImage } from '@/components/shared/loading-image'
 import { ArrowDown, ArrowLeft, ArrowRight, ArrowUp, Expand, MapPin, Minus, Plus } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
@@ -22,8 +22,11 @@ export function ResortMap({ photos, copy }: { photos: WebsiteMedia['maps']; copy
   const triggerRef = useRef<HTMLButtonElement>(null)
   const drag = useRef<{ id: number; x: number; y: number; panX: number; panY: number } | null>(null)
   const map = resortMaps[area]
+  const mapSize = photos[area]?.dimensions ?? map
   const mapSrc = photos[area]?.url ?? `/${map.src}`
   const mapAlt = photos[area]?.alt || `Aerial map of ${map.name} with its original labels and legend`
+
+  const mapUnavailable = <p className="text-sm text-muted">Map unavailable</p>
 
   const clamp = useCallback((x: number, y: number, zoom = scale) => {
     const image = imageRef.current, viewport = viewportRef.current
@@ -83,8 +86,9 @@ export function ResortMap({ photos, copy }: { photos: WebsiteMedia['maps']; copy
           <p className="mt-3 max-w-lg text-xs text-muted">These maps show locations inside the park. For the route to Angeland, use Get Directions in the section above.</p>
         </div>
         <TabsContent value={area} className="min-w-0">
-          <figure><Image src={mapSrc} width={map.width} height={map.height} alt={mapAlt} unoptimized
-            className={`${landingPhoto} block h-auto w-full max-w-[33rem] border border-line object-contain`} />
+          <figure><LoadingImage src={mapSrc} alt={mapAlt} fill unoptimized className="object-contain"
+            frameClassName={`${landingPhoto} w-full max-w-[33rem] border border-line`}
+            frameStyle={{ aspectRatio: mapSize.width / mapSize.height }} fallback={mapUnavailable} />
             <figcaption className="mt-3 mb-2 text-xs font-bold text-forest">{map.name} · On-site area map</figcaption></figure>
           <Button ref={triggerRef} type="button" onClick={() => { reset(); setOpen(true) }} className="min-h-11">
             <Expand size={16} aria-hidden />View Full Map
@@ -97,7 +101,8 @@ export function ResortMap({ photos, copy }: { photos: WebsiteMedia['maps']; copy
         className="max-h-[94vh] w-[min(1050px,calc(100%-32px))] max-w-none gap-0 overflow-auto rounded-control border-0 bg-ivory p-7 text-ink shadow-dialog sm:max-w-none max-[600px]:max-h-[96vh] max-[600px]:w-[calc(100%-16px)] max-[600px]:p-4">
         <div className="mb-[18px] flex items-end justify-between gap-6 pr-[38px] max-[600px]:block max-[600px]:pr-[35px]"><div><p className="text-[11px] font-bold tracking-[.16em] text-forest">ON-SITE AREA MAP</p><DialogTitle className="mt-[5px] font-display text-[clamp(36px,4vw,52px)] font-normal leading-none max-[600px]:text-[35px]">{map.name}</DialogTitle></div><div aria-label="Map zoom controls" className="flex items-center gap-[6px] max-[600px]:mt-[14px]"><Button variant="outline" size="icon" aria-label="Zoom out" disabled={scale <= 1} onClick={() => zoom(scale - .25)} className={control}><Minus size={17}/></Button><output aria-live="polite" className="min-w-[54px] text-center text-xs font-bold text-forest">{Math.round(scale * 100)}%</output><Button variant="outline" size="icon" aria-label="Zoom in" disabled={scale >= 4} onClick={() => zoom(scale + .25)} className={control}><Plus size={17}/></Button><Button variant="outline" onClick={reset} disabled={scale === 1 && pan.x === 0 && pan.y === 0} className="min-h-11 rounded-[2px] border-forest bg-ivory px-[11px] text-forest hover:bg-lime disabled:opacity-45">Reset</Button></div></div>
         <div ref={viewportRef} tabIndex={0} role="region" aria-label="Zoomable resort area map" onPointerDown={pointerDown} onPointerMove={pointerMove} onPointerUp={pointerEnd} onPointerCancel={pointerEnd} onKeyDown={event => { if (event.key === '+' || event.key === '=') zoom(scale + .25); else if (event.key === '-') zoom(scale - .25); else if (event.key === '0') reset(); else if (scale > 1 && event.key.startsWith('Arrow')) { const delta: Record<string, [number, number]> = { ArrowLeft: [40, 0], ArrowRight: [-40, 0], ArrowUp: [0, 40], ArrowDown: [0, -40] }; move(...delta[event.key]) } else return; event.preventDefault() }} className={`grid h-[min(68vh,720px)] min-h-[320px] touch-none place-items-center overflow-hidden border border-line bg-[#e3e9dc] max-[600px]:h-[64vh] max-[600px]:min-h-[300px] ${scale > 1 ? 'cursor-grab active:cursor-grabbing' : ''}`}>
-          <Image ref={imageRef} src={mapSrc} width={map.width} height={map.height} alt={mapAlt} unoptimized draggable={false} onLoad={() => setPan(current => clamp(current.x, current.y))} className="pointer-events-none block h-auto max-h-full w-auto max-w-full select-none object-contain will-change-transform" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})` }} />
+          <LoadingImage ref={imageRef} src={mapSrc} width={mapSize.width} height={mapSize.height} alt={mapAlt} unoptimized draggable={false}
+            frameClassName="grid size-full min-h-0 min-w-0 place-items-center" fallback={mapUnavailable} onLoad={() => setPan(current => clamp(current.x, current.y))} className="pointer-events-none block h-auto max-h-full w-auto max-w-full select-none object-contain will-change-transform" style={{ transform: `translate(${pan.x}px, ${pan.y}px) scale(${scale})` }} />
         </div>
         <div aria-label="Map pan controls" className="mt-[10px] flex items-center gap-[6px]"><span className="mr-[7px] text-xs font-bold text-forest">Pan map</span>{([['left', ArrowLeft, 60, 0], ['up', ArrowUp, 0, 60], ['down', ArrowDown, 0, -60], ['right', ArrowRight, -60, 0]] as const).map(([direction, Icon, x, y]) => <Button key={direction} variant="outline" size="icon" aria-label={`Pan map ${direction}`} disabled={scale <= 1} onClick={() => move(x, y)} className={control}><Icon size={18}/></Button>)}</div>
         <DialogDescription className="mt-[10px] text-xs text-muted">Zoom with the buttons or mouse wheel. Drag to pan, or use the pan buttons and arrow keys when zoomed in.</DialogDescription>
