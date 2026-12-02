@@ -138,7 +138,7 @@ async function requestBookingSnapshots(customerId: bigint, userId: bigint, reque
   return new Map(snapshots)
 }
 
-export async function loadReservationRequests(customerId: bigint, userId: bigint, page: number, saved: unknown) {
+export async function loadReservationRequests(customerId: bigint, userId: bigint, page: number, saved: unknown, focused?: unknown) {
   const db = customerDb()
   const [changes, extensions] = await Promise.all([
     db.reservationChangeRequest.findMany({ where: { reservation: { customerId }, requestedBy: userId },
@@ -155,7 +155,8 @@ export async function loadReservationRequests(customerId: bigint, userId: bigint
       reviewedAt: extension.approvedAt, requestedStartAt: null, requestedGuestCount: null, requestedFacility: null,
       replacedItemId: null, requestedFacilityId: null, hours: extension.additionalHours.toString() })),
   ].sort((a, b) => +b.createdAt - +a.createdAt || b.key.localeCompare(a.key))
-  const result = pageOf(rows, page)
+  const focusIndex = typeof focused === 'string' ? rows.findIndex(row => row.key === focused) : -1
+  const result = pageOf(rows, focusIndex >= 0 ? Math.floor(focusIndex / pageSize) + 1 : page)
   const rejectedExtensions = result.rows.filter(row => row.type === 'extension' && row.status === 'rejected')
   const [snapshots, extensionReviews] = await Promise.all([
     requestBookingSnapshots(customerId, userId,

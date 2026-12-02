@@ -3491,4 +3491,12 @@ SELECT kind, source_id, reservation_id, created_at FROM (
 ORDER BY created_at, kind, source_id
 ON CONFLICT (kind, source_id) DO NOTHING;
 
+-- Customer notification read receipts use their existing booking and payment events.
+CREATE TABLE IF NOT EXISTS public.tblcustomer_notification_reads (
+    customer_id bigint NOT NULL REFERENCES public.tblcustomers(id) ON DELETE CASCADE,
+    notification_key varchar(64) NOT NULL,
+    read_at timestamptz NOT NULL DEFAULT CURRENT_TIMESTAMP,
+    PRIMARY KEY (customer_id, notification_key)
+);
+
 COMMIT;

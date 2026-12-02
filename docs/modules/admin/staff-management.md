@@ -78,15 +78,18 @@ and its payment share a single notification.
 
 The panel groups notices by Philippine calendar date under **Today**,
 **Yesterday**, and **Earlier**, starting with the newest events. The heading,
-unread count, and **All** and **Unread** filters stay visible while the list
-scrolls. The dropdown measures up to 26rem wide and 31rem tall on larger
-screens. On phones, the sheet uses inset margins and fits the available height.
+unread count, **All** and **Unread** filters, **Mark all as read**, and close
+button stay visible while the list scrolls. The 430px dropdown anchors to
+the bell on larger screens and reaches up to 31rem tall. On phones, the
+sheet uses inset margins and fits the available height.
 The sage row and dot show unread status. Task badges show whether an
 item needs approval, payment, verification, or has been reviewed. Verified
 payments show a green check and **Payment verified**.
 
 Open a notification to mark it read and go to the matching record. **Mark all
-as read** updates your unread count across signed-in sessions. Reviews and
+as read** covers all pages and updates your unread count across signed-in
+sessions. After a disconnect, the bell refreshes as soon as the stream
+reconnects. Reviews and
 decisions update the separate **awaiting action** count for all authorized
 sessions. Resolved balance reminders leave the feed. Booking, request, and
 payment notices remain available under **All**.

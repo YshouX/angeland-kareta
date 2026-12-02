@@ -15,10 +15,10 @@ export async function generateMetadata(): Promise<Metadata> {
   return { title: await websitePageTitle('Reservations') }
 }
 
-async function RequestResults({ customerId, userId, filters, saved, total }: {
-  customerId: bigint; userId: bigint; filters: ReservationFilters; saved: unknown; total: number
+async function RequestResults({ customerId, userId, filters, saved, focused, total }: {
+  customerId: bigint; userId: bigint; filters: ReservationFilters; saved: unknown; focused: unknown; total: number
 }) {
-  const requests = await loadReservationRequests(customerId, userId, filters.page, saved)
+  const requests = await loadReservationRequests(customerId, userId, filters.page, saved, focused)
   if (!requests.rows.length) return <EmptyReservations filters={filters} total={total} />
   return <>
     {requests.saved && <p className="reservation-confirmation" role="status">
@@ -49,7 +49,7 @@ export default async function ReservationsPage({ searchParams }: { searchParams:
     </nav>
     <ReservationFiltersBar filters={filters} today={manilaDate()} />
     {filters.tab === 'requests' ? <Suspense fallback={<ReservationRequestSkeleton />}>
-      <RequestResults customerId={customerId} userId={userId} filters={filters} saved={params.saved} total={counts.total} />
+      <RequestResults customerId={customerId} userId={userId} filters={filters} saved={params.saved} focused={params.request} total={counts.total} />
     </Suspense> : reservations?.rows.length ? <>
       <ReservationList rows={reservations.rows} filters={filters} />
       <ReservationPagination page={reservations.page} pages={reservations.pages} filters={filters} />
