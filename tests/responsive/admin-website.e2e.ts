@@ -267,13 +267,19 @@ test('admins publish website content and manage photos while public pages stay o
     const heroSize = await saveNewPhoto(hero, page, true, 'New hero photograph')
     await home.bringToFront()
     const heroImage = home.getByRole('img', { name: 'New hero photograph' })
-    await expect(heroImage).toHaveAttribute('src', uploaded)
     await expect(heroImage).toHaveCSS('object-fit', 'cover')
-    expect(await heroImage.evaluate(async (image: HTMLImageElement) => {
+    await expect(heroImage).toHaveAttribute('fetchpriority', 'high')
+    const originalHero = await heroImage.evaluate(async (image: HTMLImageElement) => {
       await image.decode()
-      return [image.naturalWidth, image.naturalHeight]
-    })).toEqual(heroSize)
-    const heroUrl = (await heroImage.getAttribute('src'))!
+      const selected = new URL(image.currentSrc)
+      return { optimizer: selected.pathname, source: selected.searchParams.get('url'),
+        ratio: image.naturalWidth / image.naturalHeight }
+    })
+    expect(originalHero.optimizer).toBe('/_next/image')
+    expect(originalHero.source).toMatch(uploaded)
+    expect(originalHero.ratio).toBeCloseTo(heroSize[0] / heroSize[1], 2)
+    const heroUrl = originalHero.source!
+    const optimizedHeroUrl = (await heroImage.getAttribute('src'))!
     const publishedPreview = page.getByLabel('Website preview', { exact: true })
     const publishedHero = publishedPreview.getByRole('img', { name: 'New hero photograph' })
     await expect(publishedHero).toHaveCSS('object-fit', 'cover')
@@ -288,7 +294,7 @@ test('admins publish website content and manage photos while public pages stay o
     await expect(invalid.getByRole('button', { name: 'Replace Photo' })).toBeDisabled()
     await invalid.getByRole('button', { name: 'Cancel' }).click()
     await page.getByRole('alertdialog', { name: 'Discard photo edits?' }).getByRole('button', { name: 'Discard edits' }).click()
-    await expect(heroImage).toHaveAttribute('src', heroUrl)
+    await expect(heroImage).toHaveAttribute('src', optimizedHeroUrl)
     expect((await home.request.get(heroUrl)).ok()).toBe(true)
     await hero.getByRole('button', { name: 'More photo actions' }).click()
     await page.getByRole('menuitem', { name: 'Adjust crop' }).click()
@@ -298,7 +304,11 @@ test('admins publish website content and manage photos while public pages stay o
     await crop.getByRole('button', { name: 'Save Crop' }).click()
     await expect(hero.getByText('Crop saved.', { exact: true })).toBeVisible()
     await home.bringToFront()
-    await expect(heroImage).not.toHaveAttribute('src', heroUrl)
+    await expect(heroImage).not.toHaveAttribute('src', optimizedHeroUrl)
+    await expect.poll(() => heroImage.evaluate(async (image: HTMLImageElement) => {
+      await image.decode()
+      return new URL(image.currentSrc).searchParams.get('url')
+    })).not.toBe(heroUrl)
 
     await tab('Explore the Park').click()
     const gallery = page.getByRole('region', { name: 'Park photographs' })

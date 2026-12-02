@@ -45,6 +45,9 @@ before they can be displayed.
   automatically, with Undo. The landing page features the first three park
   photographs. Replacing a logo, hero image, or map preserves the old photo if
   validation or saving fails. Removing one restores the original bundled image.
+- The public hero loads with high priority and uses responsive Next.js image
+  variants of the published crop. Publishing a replacement or a new crop gives
+  the hero a new source URL through the existing publication workflow.
 - Public images come from `v_angeland_public_media`. The API serves uploaded
   derivatives only while published and protects original files with Admin
   authorization. The existing PostgreSQL audit triggers record publication.
