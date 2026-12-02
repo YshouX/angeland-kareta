@@ -4,7 +4,7 @@ import { parseProfile, validateProfile } from './profile'
 
 const database = vi.hoisted(() => ({
   customer: { findFirst: vi.fn(), findUniqueOrThrow: vi.fn(), updateMany: vi.fn() },
-  location: { findUnique: vi.fn() }, user: { update: vi.fn() }, auditLog: { createMany: vi.fn() }, $queryRaw: vi.fn(),
+  location: { findFirst: vi.fn() }, user: { update: vi.fn() }, auditLog: { createMany: vi.fn() }, $queryRaw: vi.fn(),
 }))
 vi.mock('./db', () => ({ customerDb: () => ({ ...database, $transaction: (work: (db: typeof database) => unknown) => work(database) }) }))
 
@@ -14,6 +14,12 @@ const signedProfile = { firstName: ' New ', middleName: '', lastName: 'Customer'
 beforeEach(() => vi.resetAllMocks())
 
 describe('profile validation', () => {
+  it.each(['', '0', 'Cebu City', '9223372036854775808'])('rejects invalid origin ID %j', originLocation => {
+    expect(validateProfile({ ...signedProfile, originLocation }).errors).toEqual({
+      originLocation: 'Select your city or municipality.',
+    })
+  })
+
   it('shares registration rules and reports invalid fields separately', () => {
     const invalid = { ...signedProfile, firstName: ' ', contactNumber: '123', dateOfBirth: '2025-02-31' }
     expect(validateProfile(invalid).errors).toEqual({
@@ -34,7 +40,6 @@ describe('customer account storage', () => {
   })
 
   it('updates only editable profile fields and stores cleared optional fields as null', async () => {
-    database.location.findUnique.mockResolvedValue({ cityMunicipality: 'Baliwag', province: 'Bulacan' })
     database.$queryRaw.mockResolvedValue([{ id: BigInt(5) }])
     database.customer.findUniqueOrThrow.mockResolvedValue({
       firstName: 'Old', middleName: 'Middle', lastName: 'Customer', suffix: null,
@@ -51,6 +56,7 @@ describe('customer account storage', () => {
       firstName: 'New', middleName: null, lastName: 'Customer', suffix: null, contactNumber: '09171234567',
       dateOfBirth: new Date('1995-05-20T00:00:00Z'), originLocationId: BigInt(42), updatedAt: expect.any(Date),
     })
+    expect(database.location.findFirst).not.toHaveBeenCalled()
     expect(database.user.update).toHaveBeenCalledWith(expect.objectContaining({
       where: { id: BigInt(8) }, data: { displayName: 'New Customer', updatedAt: expect.any(Date) },
     }))
@@ -60,12 +66,20 @@ describe('customer account storage', () => {
     })
   })
 
-  it('leaves the user record alone if the profile is unavailable or the origin is invalid', async () => {
-    database.location.findUnique.mockResolvedValueOnce(null).mockResolvedValueOnce({ cityMunicipality: 'Baliwag', province: 'Bulacan' })
-    database.$queryRaw.mockResolvedValue([])
-    database.customer.updateMany.mockResolvedValue({ count: 0 })
+  it('rejects a new location ID absent from the selectable catalog', async () => {
+    database.$queryRaw.mockResolvedValue([{ id: BigInt(5) }])
+    database.customer.findUniqueOrThrow.mockResolvedValue({ originLocationId: BigInt(41) })
+    database.location.findFirst.mockResolvedValue(null)
     await expect(saveCustomerProfile(identity, signedProfile)).resolves.toMatchObject({ errors: { originLocation: expect.any(String) } })
+    expect(database.location.findFirst).toHaveBeenCalledWith({
+      where: { id: BigInt(42), locationCode: { startsWith: 'psgc:' } }, select: { id: true },
+    })
     expect(database.customer.updateMany).not.toHaveBeenCalled()
+    expect(database.auditLog.createMany).not.toHaveBeenCalled()
+  })
+
+  it('does not write profile data when ownership cannot be established', async () => {
+    database.$queryRaw.mockResolvedValue([])
     await expect(saveCustomerProfile(identity, signedProfile)).resolves.toMatchObject({ error: expect.any(String) })
     expect(database.user.update).not.toHaveBeenCalled()
     expect(database.auditLog.createMany).not.toHaveBeenCalled()

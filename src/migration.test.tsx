@@ -14,7 +14,7 @@ beforeEach(() => {
   globalThis.ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
   localStorage.clear(); sessionStorage.clear()
 })
-afterEach(() => { cleanup(); vi.useRealTimers() })
+afterEach(() => { cleanup(); vi.useRealTimers(); vi.unstubAllGlobals() })
 
 describe('migrated authentication pages', () => {
   it('validates the shared sign-in form, remembers email, and links to Customer registration', async () => {
@@ -51,7 +51,7 @@ describe('migrated authentication pages', () => {
     expect(screen.getByLabelText(/Suffix/)).toBeTruthy()
     expect(screen.getByLabelText(/Contact number/)).toBeTruthy()
     expect(screen.getByLabelText(/Date of birth/)).toBeTruthy()
-    expect(screen.getByLabelText(/Origin location/)).toBeTruthy()
+    expect(screen.getByLabelText(/City or municipality/)).toBeTruthy()
     expect(screen.getByLabelText(/Confirm password/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Sign in' }).getAttribute('href')).toBe('/sign-in?facility=amihan')
     fireEvent.click(screen.getByRole('button', { name: 'Create account' }))
@@ -89,9 +89,10 @@ describe('migrated authentication pages', () => {
   })
   it('prefills Google names and requests the remaining profile information', async () => {
     const register = vi.fn().mockResolvedValue(null)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(Response.json([{ id: '1', label: 'Doña Remedios Trinidad, Bulacan' }])))
     render(<AuthPage mode="signup" customer={{
       profileEmail: 'guest@example.test', profileNames: { firstName: 'Maya', lastName: 'Santos' },
-      locations: [{ id: '1', label: 'Test Municipality' }], register,
+      register,
     }} />)
     expect((screen.getByLabelText(/First name/) as HTMLInputElement).value).toBe('Maya')
     expect((screen.getByLabelText(/Last name/) as HTMLInputElement).value).toBe('Santos')
@@ -99,7 +100,9 @@ describe('migrated authentication pages', () => {
     expect(screen.queryByRole('button', { name: 'Verify' })).toBeNull()
     fireEvent.change(screen.getByLabelText(/Contact number/), { target: { value: '09123456789' } })
     fireEvent.change(screen.getByLabelText(/Date of birth/), { target: { value: '2000-01-01' } })
-    fireEvent.change(screen.getByLabelText(/Origin location/), { target: { value: '1' } })
+    const location = screen.getByRole('combobox', { name: 'City or municipality' })
+    fireEvent.change(location, { target: { value: 'Dona Rem' } })
+    fireEvent.click(await screen.findByRole('option', { name: 'Doña Remedios Trinidad, Bulacan' }))
     fireEvent.click(screen.getByRole('button', { name: 'Complete profile' }))
     await waitFor(() => expect(register).toHaveBeenCalledWith(expect.objectContaining({
       firstName: 'Maya', lastName: 'Santos', contactNumber: '09123456789', dateOfBirth: '2000-01-01', originLocation: '1',

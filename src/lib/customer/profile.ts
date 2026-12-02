@@ -1,12 +1,14 @@
 import type { PoolClient } from 'pg'
 import { manilaDate, validDate } from '@/lib/admin/report-filters'
 import { customerDb } from './db'
+import { customerOriginCodePrefix, type LocationOption } from './origin-locations'
+
+export type { LocationOption } from './origin-locations'
 
 export const profileFields = ['firstName','middleName','lastName','suffix','contactNumber','dateOfBirth','originLocation'] as const
 export type ProfileFields = typeof profileFields[number]
 export type Profile = Record<ProfileFields, string>
 export type ProfileErrors = Partial<Record<ProfileFields, string>>
-export type LocationOption = { id: string; label: string }
 
 export function validateProfile(input: unknown, { optionalBirthDate = false } = {}) {
   const form = input && typeof input === 'object' ? input as Record<string, unknown> : {}
@@ -52,8 +54,8 @@ export async function insertProfile(client: PoolClient, userId: string, profile:
   const result = await client.query(`
     INSERT INTO public.tblcustomers (user_id,first_name,middle_name,last_name,suffix,contact_number,date_of_birth,origin_location_id)
     SELECT $1,$2,$3,$4,$5,$6,$7,l.id FROM public.tbllocations l
-    WHERE l.id=$8 AND btrim(l.city_municipality)<>'' AND btrim(l.province)<>''
+    WHERE l.id=$8 AND starts_with(l.location_code, $9)
     ON CONFLICT (user_id) DO NOTHING
-  `, [userId,profile.firstName,profile.middleName || null,profile.lastName,profile.suffix || null,profile.contactNumber,profile.dateOfBirth,profile.originLocation])
+  `, [userId,profile.firstName,profile.middleName || null,profile.lastName,profile.suffix || null,profile.contactNumber,profile.dateOfBirth,profile.originLocation,customerOriginCodePrefix])
   if (!result.rowCount) throw new CustomerOriginUnavailable()
 }

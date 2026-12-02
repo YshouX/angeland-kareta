@@ -11,7 +11,6 @@ import { dateLabel, manilaDate, type SearchParams } from '@/lib/admin/report-fil
 import { loadCustomerAccount } from '@/lib/customer/account'
 import { requireCustomer } from '@/lib/customer/identity'
 import { googleConfigured } from '@/lib/customer/google'
-import { listLocations } from '@/lib/customer/profile'
 import './account.css'
 
 export async function generateMetadata(): Promise<Metadata> {
@@ -21,7 +20,7 @@ export async function generateMetadata(): Promise<Metadata> {
 export default async function MyAccountPage({ searchParams }: { searchParams: Promise<SearchParams> }) {
   const [owner, params] = await Promise.all([requireCustomer(), searchParams])
   const editing = params.edit === '1'
-  const [account, locations] = await Promise.all([loadCustomerAccount(owner), editing ? listLocations() : []])
+  const account = await loadCustomerAccount(owner)
   if (!account) return <section className="customer-panel mt-3 w-full p-4">
     <h2>Profile unavailable</h2><p className="customer-secondary mt-1">Sign in again to access your profile.</p>
   </section>
@@ -49,10 +48,7 @@ export default async function MyAccountPage({ searchParams }: { searchParams: Pr
           <Link href="/customer/account?edit=1" prefetch={false}><Pencil size={16} aria-hidden="true" />Edit profile</Link>
         </Button>}
       </div>
-      {editing ? <>
-        {!locations.length && <p className="mt-2 text-sm text-error" role="status">Origin locations are unavailable. Try again later.</p>}
-        <AccountProfileForm profile={profile} locations={locations} today={manilaDate()} />
-      </> : <dl className="mt-3 grid gap-x-5 gap-y-3 sm:grid-cols-2">
+      {editing ? <AccountProfileForm profile={profile} originLabel={account.origin} today={manilaDate()} /> : <dl className="mt-3 grid gap-x-5 gap-y-3 sm:grid-cols-2">
         {fields.map(([Icon, label, value]) => <div className="min-w-0" key={label}>
           <dt className="flex items-center gap-2 text-sm text-muted"><Icon size={16} className="shrink-0 text-forest" aria-hidden />{label}</dt>
           <dd className="mt-0.5 font-semibold text-ink">{value || 'Not provided'}</dd>

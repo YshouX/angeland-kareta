@@ -6,7 +6,7 @@ import { ArrowUpRight } from 'lucide-react'
 import { Input } from '@/components/ui/input'
 import { Button } from '@/components/ui/button'
 import { EmailCode, type EmailCodeActions } from './email-code'
-import type { LocationOption } from '@/lib/customer/profile'
+import { OriginLocationCombobox } from '@/components/customer/origin-location-combobox'
 
 type Field = 'firstName' | 'middleName' | 'lastName' | 'suffix' | 'email' | 'contactNumber' | 'dateOfBirth' | 'originLocation' | 'password' | 'confirmPassword'
 type Values = Record<Field, string>
@@ -14,12 +14,6 @@ type Values = Record<Field, string>
 const initialValues: Values = { firstName: '', middleName: '', lastName: '', suffix: '', email: '', contactNumber: '', dateOfBirth: '', originLocation: '', password: '', confirmPassword: '' }
 const emailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/
 const fieldClass = 'h-[52px] rounded-field border-field-border bg-field px-[14px] text-[15px] shadow-none'
-
-const suggestedLocations = [
-  'Doña Remedios Trinidad, Bulacan', 'San Jose del Monte City, Bulacan', 'Malolos City, Bulacan',
-  'Meycauayan City, Bulacan', 'Baliwag City, Bulacan', 'Santa Maria, Bulacan',
-  'Norzagaray, Bulacan', 'Angat, Bulacan', 'Plaridel, Bulacan', 'Marilao, Bulacan',
-]
 
 function FormField({ id, label, required = false, type = 'text', autoComplete, value, onChange, error, children }: {
   id: Field; label: string; required?: boolean; type?: string; autoComplete?: string; value: string;
@@ -29,7 +23,7 @@ function FormField({ id, label, required = false, type = 'text', autoComplete, v
   return <div className="mb-[17px] min-w-0">
     <label htmlFor={fieldId} className="mb-2 block text-[13px] font-bold text-ink">{label}{required && <span className="ml-1 text-error" aria-label="required">*</span>}</label>
     <div className="relative">
-      <Input id={fieldId} name={id} type={type} autoComplete={autoComplete} value={value} onChange={event => onChange(event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? `${fieldId}-error` : undefined} list={id === 'originLocation' ? 'origin-location-options' : undefined} placeholder={id === 'originLocation' ? 'City or municipality' : undefined} className={`${fieldClass} ${children ? 'pr-[112px]' : ''}`} />
+      <Input id={fieldId} name={id} type={type} autoComplete={autoComplete} value={value} onChange={event => onChange(event.target.value)} aria-invalid={Boolean(error)} aria-describedby={error ? `${fieldId}-error` : undefined} className={`${fieldClass} ${children ? 'pr-[112px]' : ''}`} />
       {children}
     </div>
     {error && <p id={`${fieldId}-error`} className="mt-1 text-xs leading-[1.4] text-error">{error}</p>}
@@ -37,7 +31,6 @@ function FormField({ id, label, required = false, type = 'text', autoComplete, v
 }
 
 export type CustomerRegistration = {
-  locations: LocationOption[]
   codes?: EmailCodeActions
   register: (input: Record<string,string>) => Promise<string | null>
   profileEmail?: string
@@ -96,7 +89,7 @@ export default function CustomerSignUpForm({ signInHref, googleIcon, onVerifyEma
     if (!values.contactNumber.trim()) next.contactNumber = 'Enter your contact number.'
     if (!values.dateOfBirth) next.dateOfBirth = 'Enter your date of birth.'
     else if (values.dateOfBirth > new Date().toISOString().slice(0, 10)) next.dateOfBirth = 'Enter a valid date of birth.'
-    if (!values.originLocation.trim()) next.originLocation = 'Enter your city or municipality.'
+    if (!values.originLocation.trim()) next.originLocation = 'Select your city or municipality.'
     if (!profile) {
       if (!values.password) next.password = 'Enter your password.'
       else if (values.password.length < 8) next.password = 'Use at least 8 characters.'
@@ -133,14 +126,11 @@ export default function CustomerSignUpForm({ signInHref, googleIcon, onVerifyEma
         <FormField id="contactNumber" label="Contact number" required type="tel" autoComplete="tel" value={values.contactNumber} onChange={value => change('contactNumber', value)} error={errors.contactNumber} />
         <FormField id="dateOfBirth" label="Date of birth" required type="date" autoComplete="bday" value={values.dateOfBirth} onChange={value => change('dateOfBirth', value)} error={errors.dateOfBirth} />
       </div>
-      {customer ? <div className="mb-[17px]"><label htmlFor="signup-originLocation" className="mb-2 block text-[13px] font-bold">Origin location</label>
-        <select id="signup-originLocation" required value={values.originLocation} onChange={e => change('originLocation',e.target.value)}
-          aria-invalid={!!errors.originLocation} aria-describedby="origin-error" className={fieldClass + ' w-full'}>
-          <option value="">{customer.locations.length ? 'Select a city or municipality' : 'No locations available'}</option>
-          {customer.locations.map(location => <option key={location.id} value={location.id}>{location.label}</option>)}
-        </select><p id="origin-error" className="mt-1 text-xs text-error">{errors.originLocation || (!customer.locations.length && 'Location data is required to complete your account.')}</p>
-      </div> : <><FormField id="originLocation" label="Origin location" required autoComplete="address-level2" value={values.originLocation} onChange={value => change('originLocation', value)} error={errors.originLocation} />
-      <datalist id="origin-location-options">{suggestedLocations.map(location => <option key={location} value={location} />)}</datalist></>}
+      <div className="mb-[17px]">
+        <OriginLocationCombobox id="signup-originLocation" value={values.originLocation} onChange={value => change('originLocation', value)}
+          labelClassName="mb-2 block text-[13px] font-bold text-ink" inputClassName={fieldClass}
+          error={errors.originLocation} showRequired />
+      </div>
       {!profile && <div className="grid grid-cols-2 gap-x-4 max-[600px]:grid-cols-1">
         <FormField id="password" label="Password" required type="password" autoComplete="new-password" value={values.password} onChange={value => change('password', value)} error={errors.password} />
         <FormField id="confirmPassword" label="Confirm password" required type="password" autoComplete="new-password" value={values.confirmPassword} onChange={value => change('confirmPassword', value)} error={errors.confirmPassword} />

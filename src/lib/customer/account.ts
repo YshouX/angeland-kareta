@@ -1,6 +1,7 @@
 import { customerDb } from './db'
 import { passwordProvider } from './identity'
 import { profileFields, profileName, validateProfile, type Profile, type ProfileErrors } from './profile'
+import { customerOriginCodePrefix } from './origin-locations'
 
 type ProfileOwner = { customerId: string; userId: string }
 export type ProfileSaveState = { errors?: ProfileErrors; error?: string }
@@ -48,18 +49,18 @@ export async function saveCustomerProfile(owner: ProfileOwner, input: unknown): 
   const originLocationId = BigInt(profile.originLocation)
 
   return customerDb().$transaction(async db => {
-    const origin = await db.location.findUnique({
-      where: { id: originLocationId }, select: { cityMunicipality: true, province: true },
-    })
-    if (!origin?.cityMunicipality.trim() || !origin.province.trim()) {
-      return { errors: { originLocation: 'Select an available city or municipality.' } }
-    }
     const [locked] = await db.$queryRaw<{ id: bigint }[]>`SELECT id FROM public.tblcustomers
       WHERE id = ${where.id} AND user_id = ${where.userId} FOR UPDATE`
     if (!locked) return { error: 'Your profile is unavailable. Sign in again and try again.' }
     const current = await db.customer.findUniqueOrThrow({ where: { id: locked.id }, select: {
       firstName: true, middleName: true, lastName: true, suffix: true, contactNumber: true, dateOfBirth: true, originLocationId: true,
     } })
+    if (originLocationId !== current.originLocationId) {
+      const origin = await db.location.findFirst({
+        where: { id: originLocationId, locationCode: { startsWith: customerOriginCodePrefix } }, select: { id: true },
+      })
+      if (!origin) return { errors: { originLocation: 'Select an available city or municipality.' } }
+    }
     const previous: Profile = { ...current, middleName: current.middleName ?? '', suffix: current.suffix ?? '', contactNumber: current.contactNumber ?? '',
       dateOfBirth: current.dateOfBirth?.toISOString().slice(0,10) ?? '', originLocation: String(current.originLocationId) }
     const fields = profileFields.filter(key => previous[key] !== profile[key])

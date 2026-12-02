@@ -5,7 +5,8 @@ import { useRouter } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { updateCustomerProfile } from '@/app/customer/(portal)/account/actions'
-import type { LocationOption, Profile, ProfileFields } from '@/lib/customer/profile'
+import type { Profile, ProfileFields } from '@/lib/customer/profile'
+import { OriginLocationCombobox } from './origin-location-combobox'
 
 const fields = [
   { name: 'firstName', label: 'First name', autoComplete: 'given-name', required: true, maxLength: 100 },
@@ -18,7 +19,7 @@ const fields = [
 
 const fieldStyle = 'h-11 w-full min-w-0 rounded-field border border-field-border bg-field px-3 text-base shadow-none md:text-sm'
 
-export function AccountProfileForm({ profile, locations, today }: { profile: Profile; locations: LocationOption[]; today: string }) {
+export function AccountProfileForm({ profile, originLabel, today }: { profile: Profile; originLabel: string; today: string }) {
   const router = useRouter()
   const form = useRef<HTMLFormElement>(null)
   const [values, setValues] = useState(profile)
@@ -51,19 +52,14 @@ export function AccountProfileForm({ profile, locations, today }: { profile: Pro
         </div>
       })}
       <div className="grid min-w-0 gap-1 md:col-span-2">
-        <label className="text-sm font-semibold text-ink" htmlFor="profile-originLocation">Origin location</label>
-        <select id="profile-originLocation" name="originLocation" className={fieldStyle} required value={values.originLocation}
-          aria-invalid={errors?.originLocation ? true : undefined} aria-describedby={errors?.originLocation ? 'profile-originLocation-error' : undefined}
-          onChange={event => change('originLocation', event.target.value)}>
-          <option value="">Select a city or municipality</option>
-          {locations.map(location => <option key={location.id} value={location.id}>{location.label}</option>)}
-        </select>
-        {errors?.originLocation && <p id="profile-originLocation-error" className="text-sm text-error">{errors.originLocation}</p>}
+        <OriginLocationCombobox id="profile-originLocation" value={values.originLocation}
+          onChange={value => change('originLocation', value)} initialLabel={originLabel} error={errors?.originLocation}
+          labelClassName="mb-1 block text-sm font-semibold text-ink" inputClassName={fieldStyle} />
       </div>
     </fieldset>
     {result.error && <p className="mt-3 text-sm text-error" role="alert">{result.error}</p>}
     <div className="mt-4 flex flex-wrap gap-2">
-      <Button type="submit" disabled={pending || !locations.length} className="gap-2 rounded-lg">{pending ? 'Saving…' : 'Save changes'}</Button>
+      <Button type="submit" disabled={pending} className="gap-2 rounded-lg">{pending ? 'Saving…' : 'Save changes'}</Button>
       <Button type="button" variant="outline" disabled={pending} onClick={() => router.replace('/customer/account')} className="gap-2 rounded-lg">
         Cancel
       </Button>

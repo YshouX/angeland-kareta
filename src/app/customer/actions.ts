@@ -128,7 +128,7 @@ export async function registerCustomer(input: Record<string, string>) {
   const email = normalizeEmail(input?.email)
   const profile = parseProfile(input)
   if (!email) return 'Enter a valid email address.'
-  if (!profile) return 'Check your name, contact number, date of birth, and selected origin.'
+  if (!profile) return 'Check your name, contact number, date of birth, and selected city or municipality.'
   if (!validPassword(input?.password) || input.password !== input.confirmPassword) return 'Enter matching passwords of at least 8 characters.'
   try {
     const hash = await passwordHash(input.password)
@@ -157,7 +157,7 @@ export async function registerCustomer(input: Record<string, string>) {
     }
     return null
   } catch (error) {
-    if (error instanceof CustomerOriginUnavailable) return 'This origin is no longer available. Reload the page and select an origin.'
+    if (error instanceof CustomerOriginUnavailable) return 'This city or municipality is no longer available. Choose another location.'
     return registrationServiceError('Customer registration failed', error)
   }
 }
@@ -203,7 +203,8 @@ export async function completeCustomerProfile(input: Record<string,string>) {
         SELECT user_id,'customer_registered','tblcustomers',id::text FROM public.tblcustomers WHERE user_id=$1`, [identity.userId])
     })
     return null
-  } catch {
+  } catch (error) {
+    if (error instanceof CustomerOriginUnavailable) return 'This city or municipality is no longer available. Choose another location.'
     return unavailable
   }
 }
