@@ -4,7 +4,7 @@
 owns PostgreSQL-specific behavior. [schema.prisma](../../prisma/schema.prisma)
 maps the structures used by Prisma Client. The initializer includes the
 reservation overlap constraint, functions, triggers, public-media view, the
-Bulacan origin catalog, resort settings, map placements, and Administrator
+nationwide Customer origin catalog, resort settings, map placements, and Administrator
 role.
 
 ## Initialize or upgrade
@@ -71,6 +71,35 @@ after the customer booking and admin notifications scripts on existing
 databases. It adds a request revision to each request table and allows the
 Withdrawn state without overwriting review history. Existing rows start at
 revision zero. The initializer includes the same changes for new databases.
+
+## Customer notification read state
+
+Apply [customer-notification-reads.sql](../../prisma/sql/customer-notification-reads.sql)
+to an existing database before deploying the Customer notification panel.
+New databases receive the table from the consolidated initializer. The
+application role needs SELECT and INSERT on the new table. The feed uses
+existing Customer booking, request, and payment records. The existing
+Customer booking channel carries scoped invalidations; a direct PostgreSQL
+connection must support LISTEN. The browser refreshes the feed on reconnect
+and uses a periodic refresh while disconnected.
+
+## Customer origin catalog
+
+The catalog includes 149 cities and 1,493 municipalities from the
+[PSA September 2026 PSGC release](https://psa.gov.ph/classification/psgc),
+including the BARMM Special Geographic Area. The jurisdiction is the
+province when assigned and otherwise the region.
+
+Apply [customer-origin-psgc.sql](../../prisma/sql/customer-origin-psgc.sql) to
+each existing database before deploying the new location search. The same
+catalog is bundled in the fresh database initializer. The script reuses
+matching location IDs, inserts missing cities and municipalities, and
+keeps retired rows and their existing references.
+
+For a new PSGC release, check the names and codes against the official city
+and municipality tables and update the catalog block in both SQL files.
+The public catalog refreshes from PostgreSQL after an hour. Browser and
+edge caches can retain a previously fetched list for up to five minutes.
 
 ## Connections and privileges
 

@@ -27,6 +27,23 @@ Analytics & Reports in the working tree.
   Configure Preview credentials and verify the assigned hostname before
   testing OAuth. See the [deployment guide](../architecture/deployment.md).
 
+## Live Customer and Administrator notifications
+
+- Implemented a shared notification dropdown and phone sheet in the
+  active C:/angeland-kareta checkout. Customer notices use owned booking,
+  request, and payment records with a new per-Customer receipt table. The
+  Administrator and Staff retain the existing permission-scoped feed.
+- Chrome and disposable PostgreSQL verified both roles across 16 viewport
+  widths, live updates with both panels open and closed, catch-up after a
+  listener disconnect, cross-account isolation, and individual and full-feed
+  read persistence. A real Cash booking and change request appeared live;
+  the Customer followed the payment and request links. Loading, error, and
+  Retry were verified.
+- An isolated Vercel Preview passed its build and streamed a committed
+  Singapore Neon booking to both authenticated feeds. TypeScript, targeted
+  ESLint, and 53 Vitest tests passed. Apply the new read-state SQL to each
+  existing database before promoting the application.
+
 ## Previous capstone Preview
 
 - Baseline `main` at `592c4a7`. The deployment changes add Singapore function
@@ -78,6 +95,25 @@ Analytics & Reports in the working tree.
   [PayMongo Preview setup](../modules/customer/payments.md#paymongo-qr-ph).
 
 ## Completed
+
+- Analytics & Reports explains empty arrival periods and plots recorded Pax
+  for single-month ranges. Reports group the applied dates and filters beside
+  the export actions, and printed tables repeat headings across pages. Chrome
+  verified two Administrator sessions, delayed updates, reconnection, fallback,
+  report exports, and layouts from 320 to 1920 px on disposable PostgreSQL.
+  A Singapore Vercel Preview streamed an authenticated Neon change signal
+  and all three views reflected the committed Pax change. The Preview used
+  synthetic records and explicitly generated Prisma before its build.
+  See [Analytics & Reports](../modules/admin/analytics.md).
+
+- Sign-up, Google profile setup, and Edit Profile share a searchable city or
+  municipality field. The September 2026 PSGC catalog has 1,642 entries and
+  the SQL update preserves existing Customer origin IDs. Chrome verified
+  sign-up with a test email stub, profile persistence, rejected IDs, keyboard
+  and touch selection, and catalog cache reuse and expiry. The localhost
+  development database has the full catalog. Apply the
+  [catalog SQL](../architecture/database.md#customer-origin-catalog) to each
+  existing database before deployment.
 
 - Administrator sign-in shares the eight-attempt, 15-minute budget through
   PostgreSQL in its own scope. The opt-in server audit verified concurrent
