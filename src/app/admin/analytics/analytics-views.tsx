@@ -153,6 +153,9 @@ export function TouristCharts({ data }: { data: Extract<AnalyticsData, { kind: '
       <SummaryCard title="Returning customers" value={number(tourism.returning)} note="A recorded arrival before this period" Icon={UserRoundCheck} />
       <SummaryCard title="Most common origin" value={first ? <span className="text-lg">{first.label}</span> : 'Unavailable'} note={first ? number(first.count) + (first.count === 1 ? ' customer' : ' customers') : 'No recorded customer origin'} Icon={MapPin} />
     </div>
+    {!tourism.arrivalBookings && <Panel title="No arrivals recorded" detail="Tourist Analytics uses recorded Pax from check-ins and completed visits.">
+      <p className="text-sm text-muted">Try another date range or clear the filters to see more visits.</p>
+    </Panel>}
     <div className={panels}>
       <Panel title="Customer origins" detail="Top eight origins by unique customers">
         <HorizontalBars rows={tourism.origins.slice(0, 8)} unit="customers" />
@@ -180,9 +183,8 @@ export function TouristCharts({ data }: { data: Extract<AnalyticsData, { kind: '
         })} />
       </Panel>
       <Panel title="Tourism seasonality" detail="Recorded Pax by month within the selected dates">
-        {months.length > 1 ? <AnalyticsPlot labels={months.map(month => dateLabel(month + '-01', { month: 'short', year: '2-digit' }))}
-          kind="columns" unit="Pax" series={[{ label: 'Arrivals', color: forest, values: months.map(month => tourism.months.find(item => item.label === month)?.count ?? 0) }]} /> :
-          <Empty>Choose a range spanning two or more months to compare monthly arrivals.</Empty>}
+        <AnalyticsPlot labels={months.map(month => dateLabel(month + '-01', { month: 'short', year: '2-digit' }))}
+          kind="columns" unit="Pax" series={[{ label: 'Arrivals', color: forest, values: months.map(month => tourism.months.find(item => item.label === month)?.count ?? 0) }]} />
       </Panel>
     </div>
   </div>

@@ -10,7 +10,7 @@ import {
 type Cell = number | string
 type Column = { label: string; kind?: 'money' | 'hours' | 'count' | 'percent' }
 export type ReportTable = { title: string; columns: Column[]; rows: Cell[][] }
-export type AnalyticsReport = { title: string; period: string; basis: string; filters: string; updated: string; tables: ReportTable[]; note?: string }
+export type AnalyticsReport = { title: string; period: string; basis: string; filters: string; updated: string; tables: ReportTable[]; note?: string; emptyMessage?: string }
 
 const counts = (title: string, label: string, kind: string, values: { label: string; count: number }[]): ReportTable => ({
   title, columns: [{ label }, { label: kind, kind: 'count' }], rows: values.map(value => [value.label, value.count]),
@@ -36,7 +36,7 @@ export function buildAnalyticsReport(query: AnalyticsQuery, data: AnalyticsData)
     const byPeriod = counts('Reservation activity', 'Period', 'Reservations',
       groups(rows, row => row.period, row => row.count).sort((a, b) => a.label.localeCompare(b.label))
         .map(row => ({ ...row, label: periods.get(row.label) ?? row.label })))
-    return { ...common, tables: [
+    return { ...common, emptyMessage: rows.length ? undefined : 'No reservations were created in the selected period.', tables: [
       totals([['Total reservations', sumGroups(rows)]]), byPeriod,
       counts('Visit types', 'Visit type', 'Reservations', groups(rows, row => visitLabel(row.visit), row => row.count)),
       counts('Reservation status', 'Status', 'Reservations', groups(rows, row => bookingStatus(row.status), row => row.count)),
@@ -47,7 +47,8 @@ export function buildAnalyticsReport(query: AnalyticsQuery, data: AnalyticsData)
     const money: Column = { label: 'Verified collections', kind: 'money' }
     const payments: Column = { label: 'Payments', kind: 'count' }
     const periods = new Map(data.period.buckets.map(item => [item.key, item.label]))
-    return { ...common, tables: [
+    const hasData = data.revenue.some(row => !row.previous) || data.outstanding.count > 0 || data.outstanding.unavailable > 0
+    return { ...common, emptyMessage: hasData ? undefined : 'No verified collections or outstanding balances match the selected period.', tables: [
       { title: 'Verified collections by currency', columns: [{ label: 'Currency' }, money, payments],
         rows: [...collectionTotals(data.revenue)].map(([currency, value]) => [currency, decimalMoney(value.amount), value.count]) },
       { title: 'Verified collections by period', columns: [{ label: 'Currency' }, { label: 'Period' }, money, payments],
@@ -61,7 +62,7 @@ export function buildAnalyticsReport(query: AnalyticsQuery, data: AnalyticsData)
   if (data.kind === 'tourists') {
     const { tourism } = data
     const periods = new Map(data.period.buckets.map(item => [item.key, item.label]))
-    return { ...common, tables: [
+    return { ...common, emptyMessage: tourism.arrivalBookings ? undefined : 'No recorded arrivals match the selected period.', tables: [
       totals([['Tourist arrivals (Pax)', tourism.pax], ['Arrived reservations', tourism.arrivalBookings],
         ['Unique customers', tourism.customers], ['Returning customers', tourism.returning],
         ['Most common recorded origin', tourism.origins.find(item => item.label !== 'Unrecorded origin')?.label ?? 'Unavailable']]),
@@ -80,7 +81,7 @@ export function buildAnalyticsReport(query: AnalyticsQuery, data: AnalyticsData)
   if (data.kind === 'facilities') {
     const current = utilizationTotals(data.utilization)
     const facilities = data.utilization.filter(row => !row.previous)
-    return { ...common, tables: [
+    return { ...common, emptyMessage: facilities.length ? undefined : 'No eligible facility hours match the selected period.', tables: [
       totals([['Eligible facilities', facilities.length], ['Available hours', hours(current.available)], ['Booked hours', hours(current.booked)],
         ['Weighted utilization', current.percent === null ? 'Unavailable' : percent(current.percent)]]),
       { title: 'Utilization by facility', columns: [{ label: 'Facility' }, { label: 'Reservations', kind: 'count' },
@@ -101,7 +102,8 @@ function csvCell(value: Cell) {
 export function analyticsCsv(report: AnalyticsReport) {
   const rows: Cell[][] = [
     [report.title], ['Date range', report.period], ['Date basis', report.basis], ['Filters', report.filters],
-    ['Generated', report.updated], ...(report.note ? [['Notes', report.note]] : []),
+    ['Generated', report.updated], ...(report.emptyMessage ? [['Status', report.emptyMessage]] : []),
+    ...(report.note ? [['Notes', report.note]] : []),
   ]
   for (const table of report.tables) rows.push([], [table.title], table.columns.map(column => column.label), ...table.rows)
   return '\ufeff' + rows.map(row => row.map(csvCell).join(',')).join('\r\n') + '\r\n'

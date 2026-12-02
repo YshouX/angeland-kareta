@@ -3,9 +3,16 @@
 Open **Insights → Analytics & Reports**. Overview summarizes booking activity,
 arrivals, collected payments, and facility use. Tourist Analytics shows
 visitor trends and aggregate customer demographics. Reports previews four
-report types using the active dates and filters. **Export CSV** downloads the
-displayed tables with machine-readable values. **Print / Save PDF** opens the
-browser print dialog with only the report content.
+report types using the active dates and filters. Each preview identifies its
+date basis, date range, and applied filters next to its title and actions.
+**Download CSV** exports the same tables with machine-readable values.
+**Print / Save PDF** opens the browser print dialog with the report title,
+filters, and tables, including repeated table headers across pages.
+
+Tourist Analytics explains when no recorded arrivals match the current
+selection. When there are arrivals, monthly totals are available even when
+the period covers only one month. Unavailable age and admission breakdowns
+have their own messages.
 
 ## Date ranges and filters
 
@@ -54,6 +61,15 @@ Existing installations need the additive [analytics event SQL](../../../prisma/s
 It installs transaction-bound PostgreSQL notifications on source records and
 does not alter existing rows or Prisma models. New installations get these
 triggers from [the database initializer](../../../db/angeland_db.sql). The
-shared server listener sends a change signal after commits, then the browser
-refreshes the current analytics route without clearing filters or changing the
-active tab. Updates received while the tab is hidden are applied when visible.
+shared server listener sends a change signal after commits. The browser
+coalesces signals and refreshes the visible route one request at a time,
+keeping the selected tab, report, dates, filters, scroll position, and
+displayed results during a background update. A database-ready signal
+reconciles the current view on connection and reconnection. A visible page
+checks every 30 seconds while disconnected. Hidden tabs defer refreshes
+until visible.
+
+Use a direct PostgreSQL connection for LISTEN. On Vercel, the event function
+has a 60-second execution budget and closes its stream after 50 seconds
+so the browser can reconnect normally. A successful connection alone
+does not verify that the database triggers have been applied.

@@ -13,7 +13,7 @@ export function ReportActions({ report }: { report: AnalyticsReport }) {
     setTimeout(() => URL.revokeObjectURL(url), 1_000)
   }
   return <div className="analytics-no-print flex flex-wrap gap-2">
-    <button type="button" onClick={download} className="admin-button admin-primary min-h-11!"><Download size={16} aria-hidden />Export CSV</button>
+    <button type="button" onClick={download} className="admin-button admin-primary min-h-11!"><Download size={16} aria-hidden />Download CSV</button>
     <button type="button" onClick={() => window.print()} className="admin-button min-h-11!"><Printer size={16} aria-hidden />Print / Save PDF</button>
   </div>
 }

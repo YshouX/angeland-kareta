@@ -1,4 +1,8 @@
+.analytics-report-table[data-wide] { min-width: 30rem; }
+
 @media print {
+  @page analytics-report { margin: 14mm; }
+
   body:has(.analytics-print) {
     background: white;
     color: black;
@@ -22,11 +26,16 @@
     padding: 0;
     background: white;
     box-shadow: none;
+    page: analytics-report;
   }
 
   .analytics-print > * + * { margin-top: 1rem; }
   .analytics-print h3 { break-after: avoid; }
   .analytics-report-scroll { overflow: visible; }
+  .analytics-report-table[data-wide] { min-width: 0; }
+  .analytics-report-table { font-size: 10pt; }
+  .analytics-report-table :is(th, td) { padding: 4pt 5pt; }
+  .analytics-print header { break-inside: avoid; }
   .analytics-print thead { display: table-header-group; }
   .analytics-print tr { break-inside: avoid; }
 }

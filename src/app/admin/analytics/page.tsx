@@ -33,7 +33,7 @@ export default async function AnalyticsPage({ searchParams }: { searchParams: Pr
   const query = readAnalyticsQuery(await searchParams)
   const periodLabel = rangeLabel({ preset: 'custom', start: query.start, end: query.end })
   return <div className="grid w-full min-w-0 gap-4 sm:gap-5">
-    <LiveRefresh url="/api/admin/analytics/events" event="analytics-updated" />
+    <LiveRefresh url="/api/admin/analytics/events" event="analytics-updated" catchUp />
     <AnalyticsControls query={query} periodLabel={periodLabel}>
       <Suspense key={analyticsHref(query)} fallback={<AnalyticsSkeleton tab={query.tab} />}>
         <AnalyticsContent query={query} />
