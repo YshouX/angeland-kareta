@@ -122,6 +122,8 @@ test('landing sections, costs, policies, and area maps stay usable at the reques
     const hero = page.getByRole('heading', { level: 1 }).locator('xpath=ancestor::section')
     const image = hero.getByRole('img').first()
     await expect(image).toHaveCSS('object-fit', 'cover')
+    await expect(image).toHaveAttribute('fetchpriority', 'high')
+    await expect(image).toHaveAttribute('srcset', /\/_next\/image\?/)
     await expect.poll(() => image.evaluate((element: HTMLImageElement) => element.naturalWidth)).toBeGreaterThan(0)
     if ([375, 768, 1440].includes(viewport.width)) {
       await page.evaluate(() => window.scrollTo(0, 0))

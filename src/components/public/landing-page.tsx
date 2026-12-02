@@ -21,6 +21,10 @@ import { useBrowserStorage } from '@/lib/use-browser-storage'
 import { BrandLogo, defaultBrandLogo } from '@/components/shared/brand-logo'
 import { bundledPark as image, bundledParkAlt as imageAlt, defaultWebsite, websiteDefaults, type PublicWebsite } from '@/lib/website-content'
 
+// Match the landing shell's padding, column gap, and .78fr / 1fr split.
+const heroSizes = '(min-width: 1440px) 710px, (min-width: 1280px) calc((100vw - 11rem) / 1.78), ' +
+  '(min-width: 1024px) calc((100vw - 8rem) / 1.78), (min-width: 768px) calc(100vw - 5rem), calc(100vw - 2.5rem)'
+
 const storageKey = 'reserba-angeland-demo-photos'
 const categoryKeys = ['rooms', 'cottages', 'camping', 'events'] as const
 const categoryIcons = { rooms: House, cottages: Umbrella, camping: Tent, events: PartyPopper }
@@ -255,8 +259,9 @@ export default function LandingPage({ settings = publicSettingsDefaults, facilit
             <a href="#facilities" className={landingAnchor}>Browse Facilities &amp; Rates <ArrowUpRight size={15} aria-hidden /></a>
           </div>
         </div>
-        <FacilityPhoto photo={hero ? { ...hero, alt: hero.alt || imageAlt } : { url: image, alt: imageAlt, optimize: true }}
-          fit="cover" sizes="(max-width: 1023px) 100vw, (max-width: 1536px) 56vw, 760px" eager
+        <FacilityPhoto photo={hero ? { ...hero, alt: hero.alt || imageAlt, optimize: hero.url.startsWith('/') || hero.optimize }
+          : { url: image, alt: imageAlt, optimize: true }}
+          fit="cover" sizes={heroSizes} eager fetchPriority="high"
           className={`relative grid aspect-video place-content-center justify-items-center gap-2 bg-sage sm:aspect-[8/5] lg:aspect-[1.3] lg:rounded-bl-[5rem] ${landingPhoto}`} />
       </section>
 
