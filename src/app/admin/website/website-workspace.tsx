@@ -116,6 +116,9 @@ export function WebsiteWorkspace({ copy, revisions, galleries }: { copy: Website
     location: galleries.agos.photos[0]?.image ?? { url: `/${resortMaps.agos.src}`, alt: 'Pook Agos map' },
   }
 
+  const publishedMap = section === 'location' && !dirty
+  const publishedPhoto = !dirty && (section === 'landing' || section === 'gallery')
+
   function photos(scope: WebsiteScope, heading: string, description?: string) {
     const fallback = scope === 'branding' ? { url: bundledLogo, alt: 'Original resort logo' } :
       scope === 'landing' ? { url: bundledPark, alt: 'Resort grounds' } :
@@ -167,8 +170,11 @@ export function WebsiteWorkspace({ copy, revisions, galleries }: { copy: Website
             {section !== 'branding' && <div className="@container grid min-w-0 gap-2 rounded-panel border border-line bg-ivory p-3 text-sm sm:p-4" aria-label="Website preview">
               <span className="font-bold text-forest">{dirty ? 'Draft preview' : 'Published preview'}</span>
               <div className={previews[section] ? 'grid min-w-0 gap-3 @min-[27rem]:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] @min-[27rem]:items-center' : ''}>
-                {previews[section] && <FacilityPhoto photo={previews[section]} fit={section === 'location' ? 'contain' : undefined}
-                  className="relative aspect-video w-full overflow-hidden rounded-field bg-sage" />}
+                {previews[section] && <FacilityPhoto photo={previews[section]} fit={publishedPhoto ? 'cover' : section === 'location' ? 'contain' : undefined}
+                  dimensions={publishedMap ? resortMaps.agos : undefined}
+                  imageClassName={publishedMap ? 'block h-auto w-auto max-w-full' : undefined}
+                  className={publishedMap ? 'relative w-fit max-w-full overflow-hidden rounded-field bg-sage'
+                    : 'relative aspect-video w-full overflow-hidden rounded-field bg-sage'} />}
                 <div className="grid min-w-0 gap-1.5">
                   <strong className="wrap-anywhere font-display text-2xl leading-tight text-forest">{value.heading}</strong>
                   <p className="whitespace-pre-line wrap-anywhere text-muted">{value.description}</p>

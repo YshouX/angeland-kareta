@@ -274,6 +274,13 @@ test('admins publish website content and manage photos while public pages stay o
       return [image.naturalWidth, image.naturalHeight]
     })).toEqual(heroSize)
     const heroUrl = (await heroImage.getAttribute('src'))!
+    const publishedPreview = page.getByLabel('Website preview', { exact: true })
+    const publishedHero = publishedPreview.getByRole('img', { name: 'New hero photograph' })
+    await expect(publishedHero).toHaveCSS('object-fit', 'cover')
+    await page.reload()
+    await expect(publishedPreview).toContainText('Published preview')
+    await expect(publishedHero).toHaveAttribute('src', heroUrl)
+    await expect(publishedHero).toHaveCSS('object-fit', 'cover')
     await hero.getByRole('button', { name: 'Replace photo', exact: true }).click()
     const invalid = page.getByRole('dialog', { name: 'Replace photo' })
     await invalid.getByLabel('Photo file', { exact: true }).setInputFiles({ name: 'invalid.png', mimeType: 'image/png', buffer: Buffer.from('invalid image') })
@@ -319,6 +326,8 @@ test('admins publish website content and manage photos while public pages stay o
     await expect(home.locator('[data-website-gallery]').getByRole('img', { name: 'Photo from the trail' })).toHaveCSS('object-fit', 'cover')
     await page.reload()
     await expect(gallery.locator('article').first()).toContainText('Photo from the trail')
+    const publishedGalleryPhoto = publishedPreview.getByRole('img', { name: 'Photo from the trail' })
+    await expect(publishedGalleryPhoto).toHaveCSS('object-fit', 'cover')
     await gallery.locator('article').first().getByRole('button', { name: 'More photo actions' }).click()
     await page.getByRole('menuitem', { name: 'Move later' }).click()
     await expect(gallery.locator('article').nth(1)).toContainText('Photo from the trail')
@@ -331,7 +340,21 @@ test('admins publish website content and manage photos while public pages stay o
     await tab('Location & Map').click()
     await saveNewPhoto(page.getByRole('region', { name: 'Pook Agos' }), page, true, 'Updated Agos map')
     await home.bringToFront()
-    await expect(home.getByRole('img', { name: 'Updated Agos map' })).toHaveAttribute('src', uploaded)
+    const publicMap = home.getByRole('img', { name: 'Updated Agos map' })
+    await expect(publicMap).toHaveAttribute('src', uploaded)
+    await page.reload()
+    const publishedMap = publishedPreview.getByRole('img', { name: 'Updated Agos map' })
+    await expect(publishedMap).toHaveAttribute('src', (await publicMap.getAttribute('src'))!)
+    const mapGeometry = await publishedMap.evaluate(async (image: HTMLImageElement) => {
+      await image.decode()
+      const frame = image.parentElement!.getBoundingClientRect()
+      const bounds = image.getBoundingClientRect()
+      return { sideGap: frame.width - bounds.width, heightGap: frame.height - bounds.height,
+        ratioError: Math.abs(bounds.width / bounds.height - image.naturalWidth / image.naturalHeight) }
+    })
+    expect(Math.abs(mapGeometry.sideGap)).toBeLessThan(1)
+    expect(Math.abs(mapGeometry.heightGap)).toBeLessThan(1)
+    expect(mapGeometry.ratioError).toBeLessThan(.01)
 
     const signin = await publicContext.newPage()
     const signup = await publicContext.newPage()
