@@ -41,7 +41,16 @@
 .notification-close:hover { background: var(--color-sage); }
 .notification-controls { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 4px; }
 .notification-controls [role="group"] {
-  display: flex; padding: 2px; border: 1px solid var(--color-line);
+  --notification-filter-height: 2rem;
+  display: flex; position: relative; isolation: isolate; padding-inline: 2px; white-space: nowrap;
+}
+.notification-controls [role="group"]::before,
+.notification-controls [role="group"] button::before {
+  content: ""; position: absolute; z-index: -1; pointer-events: none;
+  inset-inline: 0; inset-block-start: 50%; translate: 0 -50%;
+}
+.notification-controls [role="group"]::before {
+  block-size: var(--notification-filter-height); border: 1px solid var(--color-line);
   border-radius: var(--radius-field); background: var(--color-explore);
 }
 .notification-controls button {
@@ -49,9 +58,20 @@
   min-width: 44px; min-height: 44px; padding: 0 8px; border-radius: var(--radius-control);
   color: var(--color-forest); font-size: .8125rem; font-weight: 700;
 }
+.notification-controls [role="group"] button {
+  position: relative; isolation: isolate; gap: 2px; min-height: var(--notification-filter-height); padding-inline: 4px;
+}
+.notification-controls [role="group"] button::before {
+  block-size: calc(var(--notification-filter-height) - 4px); border-radius: var(--radius-control);
+}
 .notification-controls [role="group"] button[aria-pressed="false"] { color: var(--color-muted); }
-.notification-controls [role="group"] button[aria-pressed="true"] { background: var(--status-green-bg); }
-.notification-controls button:hover:not(:disabled) { background: var(--color-sage); }
+.notification-controls [role="group"] button[aria-pressed="true"]::before { background: var(--status-green-bg); }
+.notification-controls [role="group"] button:hover::before,
+.notification-controls > button:hover:not(:disabled) { background: var(--color-sage); }
+/* Keep the compact track centered inside the full touch targets. */
+@media (any-pointer: coarse), (width < 48rem) {
+  .notification-controls [role="group"] button { min-height: 44px; }
+}
 .notification-controls button:disabled { color: var(--color-muted); opacity: .7; cursor: default; }
 .notification-controls button svg { flex: none; }
 .notification-scroll {
