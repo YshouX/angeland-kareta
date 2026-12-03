@@ -27,6 +27,27 @@ Analytics & Reports in the working tree.
   Configure Preview credentials and verify the assigned hostname before
   testing OAuth. See the [deployment guide](../architecture/deployment.md).
 
+## Production release on 2026-12-03
+
+- Released `8532702` to [Tara Kareta](https://angeland-kareta-tau.vercel.app), from
+  the current `main` branch, with Vercel Functions in Singapore. The build
+  generated the Prisma client explicitly after the Git-triggered build
+  failed because the generated client was missing.
+- Verified the live `angeland_demo` database on the Singapore Neon
+  production branch by matching published photo checksums. Created the
+  `angeland-release-8532702-recovery` branch before applying the PSGC
+  catalog and Customer notification receipts, in that order. Verified
+  1,642 catalog entries. Existing analytics triggers were already installed.
+- The exact Preview passed Chrome checks for Customer and Administrator
+  sign-in, profile origin search and saving, and live notifications with
+  persistent reads. A committed Pax change refreshed all three Analytics
+  views. The updated CSV and Chrome print PDF also passed. Production Chrome
+  checked the public landing page, cover photo, mobile origin search, and
+  protected-route redirects. The user confirmed that both live portals opened.
+- TypeScript, targeted lint, 89 tests, and the frozen pnpm production build
+  passed. The production checks found no HTTP 5xx responses. PostgreSQL
+  logged SSL-mode compatibility warnings.
+
 ## Live Customer and Administrator notifications
 
 - Implemented a shared notification dropdown and phone sheet in the
@@ -41,8 +62,8 @@ Analytics & Reports in the working tree.
   Retry were verified.
 - An isolated Vercel Preview passed its build and streamed a committed
   Singapore Neon booking to both authenticated feeds. TypeScript, targeted
-  ESLint, and 53 Vitest tests passed. Apply the new read-state SQL to each
-  existing database before promoting the application.
+  ESLint, and 53 Vitest tests passed. The production release above records
+  completion of the Customer read-state migration.
 
 ## Previous capstone Preview
 
@@ -95,6 +116,15 @@ Analytics & Reports in the working tree.
   [PayMongo Preview setup](../modules/customer/payments.md#paymongo-qr-ph).
 
 ## Completed
+
+- Add and Edit Staff Role share one responsive form and permission review,
+  with the existing animated checkmark on success. Edit still offers a
+  10-second undo window. Eight Chrome checks on disposable PostgreSQL
+  verified all 16 standard widths, short dialogs, keyboard focus, touch,
+  reduced motion, saved grants, duplicate-name recovery, duplicate
+  submission protection, and undo restoration, expiry, and competing edits.
+  Vitest passed 184 tests with 21 opt-in tests skipped. TypeScript and scoped
+  ESLint passed. See [Staff Management](../modules/admin/staff-management.md).
 
 - Analytics & Reports explains empty arrival periods and plots recorded Pax
   for single-month ranges. Reports group the applied dates and filters beside

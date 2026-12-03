@@ -6,7 +6,13 @@ reviewed commit outside any Git worktree. Run `vercel deploy` from that export
 and attach the commit SHA as deployment metadata. Link the archive to the
 existing project and assign a stable Preview
 alias with `vercel alias set`. Leave production in place until Preview
-verification and approval. Use the checked-in pnpm lockfile and `pnpm build`.
+verification and approval. Use the checked-in pnpm lockfile. Generate Prisma explicitly before the Next.js
+build so deploys that reuse Vercel’s dependency cache still have a client.
+
+```text
+pnpm exec prisma generate --config prisma7.config.ts && pnpm build
+```
+
 `vercel.json` sets the function region to `sin1` (Singapore).
 
 ## Neon setup
@@ -82,6 +88,21 @@ followed by `/api/auth/callback/google` as an Authorized redirect URI. Under
 is in Testing. Testers may also need access through Vercel Deployment Protection.
 For a CLI deployment, use `--env AUTH_URL=<stable-preview-origin>` on each
 deploy unless a separate Preview value is already configured in Vercel.
+
+## Release to the existing production site
+
+Confirm the live Vercel deployment and its database before applying SQL.
+Test the exact release commit against an isolated Neon database. Verify a
+Neon recovery branch at a known WAL position before production changes.
+For the PSGC and live notifications release, apply
+[the PSGC catalog](../../prisma/sql/customer-origin-psgc.sql) first and
+[the Customer read receipts table](../../prisma/sql/customer-notification-reads.sql)
+second. Check for the 1,642 catalog entries and all installed analytics
+triggers. Build with the existing Production environment and use
+`--skip-domain` until the candidate passes checks against the migrated database.
+Promote it to the existing domain and verify the intended commit, public
+photos, sign-in, and production runtime logs. Keep the prior Vercel
+deployment available for recovery while retaining newer database activity.
 
 ## Verify the Preview
 
