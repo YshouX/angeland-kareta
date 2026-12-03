@@ -25,8 +25,8 @@ async function openRole(page: Page, scenario: string) {
 }
 
 async function saveRole(page: Page, dialog: Locator) {
-  await dialog.getByRole('button', { name: 'Save Changes' }).click()
-  await page.getByRole('alertdialog').getByRole('button', { name: 'Save Role' }).click()
+  await dialog.getByRole('button', { name: 'Continue to review' }).click()
+  await page.getByRole('dialog', { name: 'Save role permissions?' }).getByRole('button', { name: 'Save changes' }).click()
   const result = page.getByRole('dialog', { name: updateTitle })
   await expect(result).toBeVisible()
   return result

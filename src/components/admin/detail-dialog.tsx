@@ -5,18 +5,19 @@ import { useRouter } from 'next/navigation'
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog'
 import { cn } from 'cn'
 
-export function AdminDetailDialog({ close, title, description, focusId, className, icon, hideHeader, headerClassName, showCloseButton, contentKey, focusTitleOnOpen, children }: {
+export function AdminDetailDialog({ close, title, description, focusId, className, icon, hideHeader, headerClassName, showCloseButton, contentKey, focusTitleOnOpen, dismissDisabled, children }: {
   close: string; title: ReactNode; description: ReactNode; focusId: string; children: ReactNode
   className?: string; icon?: ReactNode; hideHeader?: boolean; headerClassName?: string; showCloseButton?: boolean
-  contentKey?: string; focusTitleOnOpen?: boolean
+  contentKey?: string; focusTitleOnOpen?: boolean; dismissDisabled?: boolean
 }) {
   const router = useRouter()
   const previous = useRef<HTMLElement | null>(null)
   const content = useRef<HTMLDivElement>(null)
   const heading = useRef<HTMLHeadingElement>(null)
-  return <Dialog open onOpenChange={open => { if (!open) router.replace(close, { scroll: false }) }}>
+  return <Dialog open onOpenChange={open => { if (!open && !dismissDisabled) router.replace(close, { scroll: false }) }}>
     <DialogContent ref={content} contentKey={contentKey} className={cn('sm:max-w-xl', className)}
-      showCloseButton={showCloseButton} onOpenAutoFocus={event => {
+      showCloseButton={showCloseButton} onEscapeKeyDown={event => { if (dismissDisabled) event.preventDefault() }}
+      onPointerDownOutside={event => { if (dismissDisabled) event.preventDefault() }} onOpenAutoFocus={event => {
       previous.current ??= document.activeElement instanceof HTMLElement ? document.activeElement : null
       if (focusTitleOnOpen && heading.current) {
         event.preventDefault()

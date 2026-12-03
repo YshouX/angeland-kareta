@@ -29,3 +29,17 @@ export const staffLanding = (permissions: StaffPermission[]) =>
   staffPermissions.find(({ view }) => permissions.includes(view))?.href ?? staffHome
 
 export const protectedStaffRole = (name: string) => /^(admin|administrator)$/i.test(name.trim())
+
+export const staffRoleNameLimit = 80
+export const staffRoleDescriptionLimit = 240
+
+export function staffRoleFieldErrors(name: string, description: string) {
+  const trimmedName = name.trim()
+  const trimmedDescription = description.trim()
+  const control = /[\u0000-\u001f\u007f]/
+  return {
+    name: !trimmedName ? 'Enter a role name to continue.' : protectedStaffRole(trimmedName) ? 'Choose a name other than Administrator or Admin.' :
+      trimmedName.length > staffRoleNameLimit || control.test(trimmedName) ? 'Enter a valid role name up to 80 characters.' : '',
+    description: trimmedDescription.length > staffRoleDescriptionLimit || control.test(trimmedDescription) ? 'Enter a valid description up to 240 characters.' : '',
+  }
+}

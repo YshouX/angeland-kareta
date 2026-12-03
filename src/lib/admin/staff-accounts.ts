@@ -5,7 +5,7 @@ import { normalizeEmail, passwordHash } from '@/lib/customer/identity'
 import { staffProvider } from './staff-auth'
 import { validStaffPassword } from './staff-password'
 import type { StaffFilters } from './staff-filters'
-import { normalizeStaffPermissions, protectedStaffRole, staffRoleUndoMs } from './staff-permissions'
+import { normalizeStaffPermissions, protectedStaffRole, staffRoleFieldErrors, staffRoleUndoMs } from './staff-permissions'
 import { requireAdministrator } from './auth'
 
 const staffOnly = { authAccounts: { none: { provider: 'reserba-credentials' } } } satisfies Prisma.UserWhereInput
@@ -223,7 +223,8 @@ type SavedStaffRole = { name: string; undo?: { auditId: string; expiresAt: numbe
 export async function saveStaffRole(actor: bigint, id: bigint | null, form: FormData): Promise<SavedStaffRole> {
   const name = String(form.get('name') ?? '').trim()
   const description = String(form.get('description') ?? '').trim()
-  if (!name || name.length > 80 || protectedStaffRole(name) || description.length > 240 || /[\u0000-\u001f\u007f]/.test(name + description)) {
+  const errors = staffRoleFieldErrors(name, description)
+  if (errors.name || errors.description) {
     throw new StaffInputError('Enter a staff role name and an optional description of up to 240 characters.')
   }
   const requested = form.getAll('permission')

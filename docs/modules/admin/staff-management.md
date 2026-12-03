@@ -9,8 +9,13 @@ edits staff roles. The Administrator roles are reserved.
 
 ## Account setup
 
-1. Create a role, select the appropriate module access and actions, and confirm
-   the changes. A role with no grants gives the staff member an empty workspace.
+1. In **Roles & Permissions**, choose **Add Role**. Enter a name, choose the
+   module access and actions, then select **Continue to review**. The review
+   lists the selected grants. **Back to editing** keeps the draft. **Save role**
+   creates the role. **Role added successfully** shows the saved role name,
+   and **Back to roles** returns to the updated list. If the save fails, the
+   review keeps the draft and shows the error. A role with no grants gives the
+   staff member an empty workspace.
 2. In **Add Staff**, enter the staff member's details and a unique sign-in
    email, choose a role, and enter a temporary password or select **Generate**.
    Reveal and copy it before submitting, then share it privately. The password
@@ -42,7 +47,12 @@ request checks the current server session and role data. Delegated writes
 verify the required capability inside the transaction. Changing an assigned
 role replaces previous assignments after confirmation.
 
-After updating an existing role, the success checkmark is surrounded by a
+**Edit Permissions** opens the same form with the role's current name,
+description, and grants. Select **Continue to review** to check the draft
+before choosing **Save changes**. **Back to editing** retains the draft.
+
+Both flows show an animated checkmark after saving and respect reduced-motion
+preferences. After updating an existing role, the checkmark is surrounded by a
 10-second undo countdown ring. **Undo Changes** restores the previous
 permissions, name, and description. At expiry, the countdown text disappears
 and Undo is disabled. **Done** stays available. The database rejects undo after
@@ -60,7 +70,8 @@ Administrator access. **Create walk-in reservations** requires
 `reservations.create` and `reservations.view`. Grant `payments.cash` to record
 cash, `payments.review` to accept proof for review, and `reservations.decide` to
 confirm bookings or record walk-in check-in. Each action also requires its
-module's View permission.
+module's View permission. Clearing module access in the role form also clears
+its dependent actions from the review and save.
 
 Account operations and permission changes are audited in their transactions.
 Sign-in and sign-out use the shared audit service. The staff directory and

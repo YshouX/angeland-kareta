@@ -32,7 +32,7 @@ function RoleList({ roles }: { roles: StaffRoleOption[] }) {
         <h2 id="staff-roles-title" tabIndex={-1} className="text-xl font-bold text-forest">Staff roles</h2>
         <p className="text-sm text-muted">{roles.length} {roles.length === 1 ? 'role' : 'roles'}</p>
       </div>
-      <Link href={rolesPath + '&create=1'} prefetch={false} scroll={false} className="admin-button admin-primary min-h-11!"><ShieldCheck size={17} aria-hidden />Add Role</Link>
+      <Link id="staff-add-role-trigger" href={rolesPath + '&create=1'} prefetch={false} scroll={false} className="admin-button admin-primary min-h-11!"><ShieldCheck size={17} aria-hidden />Add Role</Link>
     </div>
     {roles.length ? <ul className="divide-y divide-line px-4 sm:px-6">
       {roles.map(role => <li key={role.id} className="flex flex-wrap items-center justify-between gap-3 py-4">
@@ -42,7 +42,7 @@ function RoleList({ roles }: { roles: StaffRoleOption[] }) {
           <p className="mt-0.5 text-sm text-muted">{role.assignments} assigned · {staffPermissions
             .filter(({ view }) => role.permissions.includes(view)).map(item => item.module).join(', ') || 'No modules'}</p>
         </div>
-        <Link href={rolesPath + '&edit=' + role.id} scroll={false} prefetch={false} className="admin-button min-h-11!"
+        <Link id={'staff-edit-role-trigger-' + role.id} href={rolesPath + '&edit=' + role.id} scroll={false} prefetch={false} className="admin-button min-h-11!"
           aria-label={`Edit permissions for ${role.name}`}><Pencil size={15} aria-hidden /> Edit Permissions</Link>
       </li>)}
     </ul> : <ReservationEmpty Icon={ShieldCheck} title="No staff roles yet" description="Create a role and choose which records and actions it can access." />}
