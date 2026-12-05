@@ -3,6 +3,7 @@
 import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
 import { adminDatabase as database } from '@/lib/admin/database'
+import { authCallerNetwork } from '@/lib/auth-caller'
 import { recordAuthActivity, recordFailedSignIn } from '@/lib/admin/audit-auth'
 import { signInStaff } from '@/lib/admin/staff-auth'
 import { revokeStaffSession } from '@/lib/admin/staff-cookie'
@@ -85,12 +86,14 @@ export async function signInReserba(emailInput: string, password: string, rememb
   if (!email || typeof password !== 'string' || !password || password.length > 1024) return { error: invalidCredentials }
   if (!process.env.DATABASE_URL) return { error: 'Sign-in is currently unavailable.' }
   try {
+    const network = await authCallerNetwork()
+    if (!network || !await reserveAttempt('login-network', network, 120, 900) ||
+        !await reserveAttempt('login-network-email', JSON.stringify([network, email]), 12, 900)) return { error: invalidCredentials }
     if (process.env.ADMIN_CREDENTIAL_HASHES && await signInAdministrator(email, password) === null) {
       await revokeCustomerSession()
       await revokeStaffSession()
       return { destination: '/admin' }
     }
-    if (!await reserveAttempt('login-global','all',500,900) || !await reserveAttempt('login-email',email,12,900)) return { error: invalidCredentials }
     const staffDestination = await signInStaff(email, password)
     if (staffDestination) {
       await revokeCustomerSession()
@@ -131,7 +134,6 @@ export async function registerCustomer(input: Record<string, string>) {
   if (!profile) return 'Check your name, contact number, date of birth, and selected city or municipality.'
   if (!validPassword(input?.password) || input.password !== input.confirmPassword) return 'Enter matching passwords of at least 8 characters.'
   try {
-    const hash = await passwordHash(input.password)
     const result = await transaction(async client => {
       if (!await consumeVerifiedEmail(client,'registration',email)) return { error: 'Email verification is missing or expired. Request a new code.' }
       await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [email])
@@ -143,6 +145,7 @@ export async function registerCustomer(input: Record<string, string>) {
       if (!user) return { error: 'An account already uses this email. Sign in or use Forgot Password.' }
       // The Customer profile grants Customer access. Staff role assignments are reserved for staff.
       await insertProfile(client,user.id,profile)
+      const hash = await passwordHash(input.password)
       await client.query('INSERT INTO public.tblauth_accounts (user_id,provider,provider_account_id,password_hash) VALUES ($1::bigint,$2,($1::bigint)::text,$3)', [user.id,passwordProvider,hash])
       await client.query(`INSERT INTO public.tblaudit_logs (user_id,action,entity_name,record_id)
         SELECT user_id,'customer_registered','tblcustomers',id::text FROM public.tblcustomers WHERE user_id=$1`, [user.id])
@@ -166,9 +169,10 @@ export async function resetCustomerPassword(input: { email: string; password: st
   const email = normalizeEmail(input?.email)
   if (!email || !validPassword(input?.password) || input.password !== input.confirmation) return 'Enter matching passwords of at least 8 characters.'
   try {
-    const hash = await passwordHash(input.password)
     const changed = await transaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [email])
       if (!await consumeVerifiedEmail(client,'reset',email)) return false
+      const hash = await passwordHash(input.password)
       const { rows: [account] } = await client.query<{ id: string }>(`
         UPDATE public.tblauth_accounts a SET password_hash=$3 FROM public.tblusers u
         WHERE a.user_id=u.id AND lower(u.email)=$1 AND a.provider=$2 AND ${customerUser}
@@ -177,6 +181,7 @@ export async function resetCustomerPassword(input: { email: string; password: st
         RETURNING u.id::text
       `, [email,passwordProvider,hash])
       if (!account) return false
+      await client.query("DELETE FROM public.tblcustomer_auth_challenges WHERE purpose='reset' AND email=$1", [email])
       await client.query('DELETE FROM public.tbluser_sessions WHERE user_id=$1 AND left(session_token,length($2))=$2', [account.id,customerPrefix])
       await recordAuthActivity(client, 'auth_password_reset', account.id, 'password')
       return true

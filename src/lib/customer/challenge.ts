@@ -2,6 +2,7 @@ import { createHmac, randomInt } from 'node:crypto'
 import { cookies } from 'next/headers'
 import { after } from 'next/server'
 import { adminDatabase as database } from '@/lib/admin/database'
+import { authCallerNetwork } from '@/lib/auth-caller'
 import { readPublicWebsiteName } from '@/lib/public-website'
 import type { PoolClient } from 'pg'
 import { customerCookieOptions, customerUser, digest, normalizeEmail, opaqueToken, reserveAttempt, validToken } from './identity'
@@ -57,56 +58,49 @@ export async function requestEmailCode(purpose: unknown, value: unknown, binding
       !process.env.RESEND_API_KEY || !process.env.CUSTOMER_EMAIL_FROM) {
     return { error: 'Email verification is not configured. Contact support to continue.' }
   }
-  const cooldownScope = 'code-cooldown:' + purpose
-  const publicReset = purpose === 'reset' && !binding
-  if (!await reserveAttempt(cooldownScope, email, 1, emailCodeCooldown)) {
-    if (purpose !== 'reset') return { error: 'Wait a minute before requesting another code.' }
-    const browser = publicReset ? (await cookies()).get(challengeCookie(purpose))?.value : undefined
-    const { rows: [limit] } = await database().query<{ seconds: number; can_verify: boolean }>(`
-      SELECT greatest(0, ceil(extract(epoch FROM expires_at - now())))::int AS seconds,
-        EXISTS (
-          SELECT 1 FROM public.tblcustomer_auth_challenges
-          WHERE purpose='reset' AND email=$3 AND browser_hash=$4
-            AND expires_at > now() AND verified_at IS NULL
-        ) AS can_verify
-      FROM public.tblcustomer_auth_limits WHERE scope=$1 AND subject_hash=$2
-    `, [cooldownScope, digest(email), email, validToken(browser) ? challengeHash(browser) : null])
-    return { error: 'Wait before requesting another code.', retryAfter: limit?.seconds ?? 0, canVerify: limit?.can_verify ?? false }
-  }
-  if (!await reserveAttempt('code-recipient:' + purpose, email, 5, 3600) ||
-      !await reserveAttempt('code-global', 'all', 150, 3600)) return {
-    error: 'Too many code requests. Try again later.', ...(publicReset ? { retryAfter: emailCodeCooldown } : {}),
-  }
-
   const store = await cookies()
-  const browser = opaqueToken()
-  const browserHash = challengeHash(browser, binding)
-  const code = String(randomInt(100_000_000)).padStart(8, '0')
-  const codeHash = codeDigest(purpose,email,code)
-  const placeholderHash = opaqueToken()
-  // A public request has the same verification states for every recipient.
-  // Only an eligible account receives a code that can match the stored hash.
-  const result = await database().query<{ eligible: boolean }>(`
-    WITH recipient AS (
-      SELECT $1::text='registration' OR EXISTS (
-        SELECT 1 FROM public.tblusers u JOIN public.tblauth_accounts a ON a.user_id=u.id
-        JOIN public.tblcustomers c ON c.user_id=u.id
-        WHERE lower(u.email)=$2::text AND a.provider='customer-password' AND a.password_hash IS NOT NULL
-          AND ${customerUser}
-      ) AS eligible
-    )
-    INSERT INTO public.tblcustomer_auth_challenges (purpose,email,browser_hash,code_hash,expires_at)
-    SELECT $1,$2,$3,CASE WHEN eligible THEN $4 ELSE $5 END,now()+interval '10 minutes'
-    FROM recipient WHERE eligible OR $6::boolean
-    ON CONFLICT (purpose,email) DO UPDATE SET browser_hash=excluded.browser_hash,code_hash=excluded.code_hash,
-      expires_at=excluded.expires_at,attempts=0,verified_at=NULL
-    RETURNING (SELECT eligible FROM recipient) AS eligible
-  `, [purpose,email,browserHash,codeHash,placeholderHash,publicReset])
+  const cookie = challengeCookie(purpose, binding)
+  const previous = store.get(cookie)?.value
+  const browser = validToken(previous) ? previous : opaqueToken()
+  const accepted = {
+    message: 'If this address is eligible, check your inbox or spam folder for a code. Codes expire after 10 minutes.',
+    retryAfter: emailCodeCooldown,
+  }
+  const throttled = { error: 'Too many code requests. Try again later.', retryAfter: emailCodeCooldown }
+  const network = binding ? null : await authCallerNetwork()
+  const callerAndEmail = JSON.stringify([network, email])
+  if (!binding && (!network || !await reserveAttempt('code-request-network:' + purpose, network, 40, 900))) return throttled
+  if (!await reserveAttempt(binding ? 'code-cooldown-account' : 'code-cooldown-public:' + purpose,
+    binding ? email : callerAndEmail, 1, emailCodeCooldown)) {
+    return { error: 'Wait a minute before requesting another code.', retryAfter: emailCodeCooldown, canVerify: validToken(previous) }
+  }
 
-  // Registration and authenticated changes can report provider rejection.
-  // Password recovery keeps the same response for eligible and unknown recipients.
-  if (!publicReset) {
-    if (!result.rowCount) return { error: 'Email verification is unavailable for this account.' }
+  const issue = async () => {
+    const { rows: [recipient] } = await database().query<{ eligible: boolean }>(`
+      SELECT CASE WHEN $1::text='registration'
+        THEN NOT EXISTS (SELECT 1 FROM public.tblusers WHERE lower(email)=$2::text)
+        ELSE EXISTS (
+          SELECT 1 FROM public.tblusers u JOIN public.tblauth_accounts a ON a.user_id=u.id
+          JOIN public.tblcustomers c ON c.user_id=u.id
+          WHERE lower(u.email)=$2::text AND a.provider='customer-password' AND a.password_hash IS NOT NULL
+            AND ${customerUser}
+            AND (SELECT count(*) FROM public.tblusers WHERE lower(email)=$2::text)=1
+        ) END AS eligible
+    `, [purpose,email])
+    if (!recipient?.eligible) return 'ineligible'
+    if (!binding && !await reserveAttempt('code-send-network-email:' + purpose, callerAndEmail, 2, 3600)) return 'throttled'
+    if (!await reserveAttempt(binding ? 'code-recipient-account' : 'code-recipient:' + purpose, email, 5, 3600)) return 'throttled'
+
+    const browserHash = challengeHash(browser, binding)
+    const code = String(randomInt(100_000_000)).padStart(8, '0')
+    const codeHash = codeDigest(purpose,email,code)
+    await database().query(`
+      INSERT INTO public.tblcustomer_auth_challenges (purpose,email,browser_hash,code_hash,expires_at)
+      VALUES ($1,$2,$3,$4,now()+interval '10 minutes')
+      ON CONFLICT (purpose,email,browser_hash) DO UPDATE SET code_hash=excluded.code_hash,
+        expires_at=excluded.expires_at,attempts=0,verified_at=NULL
+    `, [purpose,email,browserHash,codeHash])
+
     let deliveryStatus: number | undefined
     let failure: string | undefined
     try {
@@ -119,33 +113,30 @@ export async function requestEmailCode(purpose: unknown, value: unknown, binding
     if (failure) {
       console.error('Customer code delivery failed', { status: deliveryStatus, reason: failure })
       await database().query(
-        'DELETE FROM public.tblcustomer_auth_challenges WHERE purpose=$1 AND email=$2 AND browser_hash=$3',
-        [purpose,email,browserHash],
+        'DELETE FROM public.tblcustomer_auth_challenges WHERE purpose=$1 AND email=$2 AND browser_hash=$3 AND code_hash=$4',
+        [purpose,email,browserHash,codeHash],
       )
-      if (failure === 'test_sender_recipient_restricted') {
-        return { error: 'The test email sender can only send to the address registered with Resend. Use that address or contact support.' }
-      }
-      return { error: 'We could not send a verification code. Check your email address and try again in a minute.' }
     }
-    store.set(challengeCookie(purpose, binding), browser, { ...customerCookieOptions, maxAge: 20 * 60 })
-    return { message: 'Check your inbox for the verification code. It expires in 10 minutes.', ...(binding ? { retryAfter: emailCodeCooldown } : {}) }
+    return failure
   }
-  store.set(challengeCookie(purpose), browser, { ...customerCookieOptions, maxAge: 20 * 60 })
-  if (result.rows[0]?.eligible) after(async () => {
-    try {
-      const response = await sendCode(purpose,email,code)
-      if (!response.ok) {
-        console.error('Password reset code rejected by email provider', { status: response.status, reason: await deliveryFailure(response) })
-        await database().query(`
-          UPDATE public.tblcustomer_auth_challenges SET code_hash=$5
-          WHERE purpose=$1 AND email=$2 AND browser_hash=$3 AND code_hash=$4
-        `, [purpose,email,browserHash,codeHash,placeholderHash])
-      }
-    } catch {
-      console.error('Password reset code delivery task failed')
-    }
-  })
-  return { message: 'If this address is eligible, check your inbox or spam folder for a code. Codes expire after 10 minutes.', retryAfter: emailCodeCooldown }
+
+  if (!binding) {
+    // Keep the public response independent of eligibility, send limits, and provider timing.
+    store.set(cookie, browser, { ...customerCookieOptions, maxAge: 20 * 60 })
+    after(async () => {
+      try { await issue() } catch { console.error('Public email code request failed') }
+    })
+    return accepted
+  }
+  const failure = await issue()
+  if (failure === 'ineligible') return { error: 'Email verification is unavailable for this account.' }
+  if (failure === 'throttled') return throttled
+  if (failure === 'test_sender_recipient_restricted') {
+    return { error: 'The test email sender can only send to the address registered with Resend. Use that address or contact support.' }
+  }
+  if (failure) return { error: 'We could not send a verification code. Check your email address and try again in a minute.' }
+  store.set(cookie, browser, { ...customerCookieOptions, maxAge: 20 * 60 })
+  return { message: 'Check your inbox for the verification code. It expires in 10 minutes.', retryAfter: emailCodeCooldown }
 }
 
 export async function verifyEmailCode(purpose: unknown, value: unknown, code: unknown, binding?: string): Promise<{ verified: boolean; error?: string }> {
@@ -165,6 +156,7 @@ export async function verifyEmailCode(purpose: unknown, value: unknown, code: un
     RETURNING verified_at IS NOT NULL AS verified
   `, [purpose,email,browserHash,codeDigest(purpose,email,code)])
   if (result?.verified) return { verified: true }
+  if (!binding) return invalid
   const { rows: [challenge] } = await database().query<{ expired: boolean; attempts: number; used: boolean }>(`
     SELECT expires_at <= now() AS expired, attempts, verified_at IS NOT NULL AS used
     FROM public.tblcustomer_auth_challenges WHERE purpose=$1 AND email=$2 AND browser_hash=$3

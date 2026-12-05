@@ -983,7 +983,7 @@ ALTER TABLE ONLY public.tblauth_accounts
     ADD CONSTRAINT tblauth_accounts_pkey PRIMARY KEY (id);
 
 ALTER TABLE ONLY public.tblcustomer_auth_challenges
-    ADD CONSTRAINT tblcustomer_auth_challenges_pkey PRIMARY KEY (purpose, email);
+    ADD CONSTRAINT tblcustomer_auth_challenges_pkey PRIMARY KEY (purpose, email, browser_hash);
 
 ALTER TABLE ONLY public.tblcustomer_auth_limits
     ADD CONSTRAINT tblcustomer_auth_limits_pkey PRIMARY KEY (scope, subject_hash);

@@ -53,7 +53,7 @@ model CustomerAuthChallenge {
   expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
   verifiedAt  DateTime? @map("verified_at") @db.Timestamptz(6)
 
-  @@id([purpose, email])
+  @@id([purpose, email, browserHash])
   @@map("tblcustomer_auth_challenges")
 }
 

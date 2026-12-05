@@ -60,12 +60,10 @@ export async function changeCustomerPassword(input: {
     }
     const verifiedHash = input.method === 'current' ? await passwordHash(input.password) : undefined
     const session = await transaction(async client => {
+      await client.query('SELECT pg_advisory_xact_lock(hashtextextended($1,0))', [account.email])
       if (input.method === 'email' && !await consumeVerifiedEmail(client, 'reset', account.email, account.token)) return null
       const hash = verifiedHash ?? await passwordHash(input.password)
-      // Use the same challenge-before-credential lock order as public recovery.
-      if (input.method === 'current') {
-        await client.query("DELETE FROM public.tblcustomer_auth_challenges WHERE purpose='reset' AND email=$1", [account.email])
-      }
+      await client.query("DELETE FROM public.tblcustomer_auth_challenges WHERE purpose='reset' AND email=$1", [account.email])
       const { rows: [current] } = await client.query<{ hash: string }>(`
         SELECT a.password_hash AS hash FROM public.tblauth_accounts a JOIN public.tblusers u ON u.id=a.user_id
         WHERE a.user_id=$1 AND a.provider=$2 AND lower(u.email)=$3 AND ${customerUser}

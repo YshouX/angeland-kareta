@@ -56,9 +56,11 @@ uses a browser-session cookie with an eight-hour server expiry. Password reset
 revokes existing Customer sessions. In Account, a customer with a local
 password can verify the current password or use an eight-digit code sent to
 their registered email. The code is bound to the authenticated session and
-the specific request. Account verification and public recovery share one
-active challenge and a one-minute resend limit per email. Verification is
-limited to five attempts and expires after ten minutes.
+the requesting browser. Account verification has a separate one-minute resend
+limit and five sends per hour for the authenticated address. Each public or
+authenticated challenge allows five verification attempts and expires after ten
+minutes. A password reset or change invalidates any outstanding reset codes
+for the address.
 
 A successful in-Account change consumes verified email proof when used,
 revokes old Customer sessions, starts a fresh eight-hour session in the
@@ -101,15 +103,28 @@ and [Google OAuth client setup](https://developers.google.com/identity/protocols
 
 ### Public password recovery
 
-The recovery page keeps the verification field available during the
-60-second resend cooldown. Refreshing preserves the current step and countdown.
-The server enforces the cooldown per email and can resume an outstanding
-challenge in the browser that requested it. Successful resets consume the
-verified challenge and return to sign-in through the completion screen.
+Customer and Staff password sign-in allows 120 requests per caller network and
+12 per network and normalized email in 15 minutes. Public reset and registration
+each allow 40 code requests per network in 15 minutes, plus a 60-second cooldown
+per network and email. After checking eligibility, each action allows two sends
+per network and email and five sends per recipient per hour. The network-wide
+limits give shared Wi-Fi users room to use different accounts. The tighter
+network-and-email limits prevent an outside caller from spending a target's
+entire quota. All windows use PostgreSQL and apply across app instances.
+Vercel deployments use the platform-provided caller address, with IPv6 addresses
+grouped by /64. Keep Vercel's system environment variables exposed to the runtime.
 
-The public response acknowledges the request without confirming account
-eligibility or delivery. Provider rejections preserve the cooldown, invalidate
-the rejected code, and log only the response status and a fixed reason.
+The recovery page preserves the current step and resend countdown. Public reset
+and registration acknowledge code requests without confirming eligibility or
+delivery. Codes are bound to the requesting browser, so another browser cannot
+replace an existing code. Provider rejections invalidate only the rejected code
+and log the response status and a fixed reason.
+
+For existing databases, coordinate activation of the new application version
+with [the challenge key migration](../../prisma/sql/customer-auth-browser-challenges.sql).
+The migration preserves existing rows. The old application expects the previous
+key for code issuance, so apply the migration and activate the new deployment
+in the same release window.
 The Resend test sender `onboarding@resend.dev` can send real mail only to
 the Resend account owner's address. To send to customers, verify a sending
 domain in Resend and set `CUSTOMER_EMAIL_FROM` to an address on that domain.
