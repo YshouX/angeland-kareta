@@ -104,6 +104,90 @@ Promote it to the existing domain and verify the intended commit, public
 photos, sign-in, and production runtime logs. Keep the prior Vercel
 deployment available for recovery while retaining newer database activity.
 
+## Production database credential cutover
+
+Use the SQL-provisioned `angeland_app` login for the Vercel runtime. Keep
+`neondb_owner` (or the reviewed schema owner) in the maintenance vault for
+SQL migrations. The active local checkout uses `angeland_workspace` for
+both Next.js and Prisma configuration. For local maintenance, open a separate
+`psql` session as the local database owner and enter its password privately.
+
+1. In Vercel `angeland/angeland-kareta`, record the deployment currently
+   serving `https://angeland-kareta-tau.vercel.app` and confirm the direct Neon
+   connection reaches `angeland_demo` on the intended branch. Record a Neon
+   recovery point. Review active PostgreSQL sessions, linked Vercel projects,
+   all environment scopes, older deployment URLs, CLI and CI migration jobs,
+   and workspace and QA configuration for consumers of the old login. Include
+   `angeland_photo_qa` in the review when it shares the Neon branch. Explicitly
+   preserve necessary grants for existing consumers before removing inherited
+   `PUBLIC` privileges. Inspect `\l+`, `\dn+`, and `\dp` privately. PostgreSQL
+   logins exist across databases on a branch. For sibling databases that need
+   isolation, coordinate removing `PUBLIC` database access and grant
+   `CONNECT` to their named users before cutover.
+2. On an isolated Neon test branch, open a direct `psql` connection as its
+   schema owner. Confirm `SELECT current_database(), current_user, session_user;`
+   and apply this procedure first on that branch. The PostgreSQL media table
+   needs to exist when the app serves uploaded photos from the database.
+
+   ```sql
+   CREATE ROLE angeland_app LOGIN NOINHERIT NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS;
+   \password angeland_app
+   \i prisma/sql/application-role.sql
+   ```
+
+   Run `psql` with `-X -v ON_ERROR_STOP=1`. Use the password prompt and store
+   the result privately. The Neon Console's default role grants include
+   `neon_superuser`. Use SQL for this login. Connect with the app credential
+   and check `current_user` plus `session_user`. As the owner, inspect
+   `\du angeland_app`, `\dp public.*`, and `\df+ public.angeland_*` for direct
+   and `PUBLIC` grants. Check that the account cannot create database or
+   schema objects or read unrelated tables. Verify Customer and Staff sign-in,
+   reservation submission and review, cash recording, private proof handling,
+   event streams, and photo publication against the test branch.
+   [Neon role management](https://neon.com/docs/manage/roles)
+3. Repeat the reviewed SQL as the schema owner on Production `angeland_demo`.
+   Save the direct TLS connection for `angeland_app` as the **Production**
+   `DATABASE_URL` Secret under the linked Vercel project. Set the connection
+   parameter `application_name=tara-production-app`. Keep the existing
+   Production `AUTH_URL`. Use the same reviewed source revision as the current
+   deployment for a credential-only redeploy. Stage it before assigning the
+   public domain.
+
+   ```powershell
+   vercel deploy --prod --skip-domain --scope angeland
+   ```
+
+   Exercise the staged deployment through authorized access. On Neon, confirm
+   that its connections use the new role while its pages and event stream are
+   open.
+
+   ```sql
+   SELECT DISTINCT usename
+   FROM pg_stat_activity
+   WHERE datname = 'angeland_demo'
+     AND application_name = 'tara-production-app';
+   ```
+
+   Promote the verified deployment and check the live public site,
+   authentication, notifications, and Vercel logs for permission errors.
+   [Vercel staged deployments](https://vercel.com/docs/cli/deploy)
+
+   ```powershell
+   $candidate = Read-Host 'Verified Vercel deployment URL or ID'
+   vercel promote $candidate --scope angeland
+   ```
+4. If staging fails, leave the current domain assigned and fix the grants on
+   the test branch. If a promoted build fails, redeploy the previous reviewed
+   code with the restricted secret. During overlap only, an eligible previous
+   deployment can be restored with `vercel rollback <prior-deployment> --scope
+   angeland` if its embedded credential is still authorized and valid.
+   Vercel restores the old deployment's environment with the build. After
+   every consumer has moved, rotate the former workspace owner password and
+   close any superseded owner sessions after checking their purpose. Keep a
+   separate valid schema-owner login for maintenance. A schema owner that
+   still owns database objects remains necessary.
+   [Vercel rollback](https://vercel.com/docs/instant-rollback) · [Vercel secret rotation](https://vercel.com/docs/environment-variables/rotating-secrets)
+
 ## Verify the Preview
 
 Test Google onboarding, returning Google sign-in, and password-confirmed

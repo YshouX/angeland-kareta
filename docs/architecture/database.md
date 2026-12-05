@@ -115,12 +115,19 @@ transaction finish after its queued calls. Independent pooled queries still
 run concurrently. Keep this compatibility code until the installed adapter
 handles [the upstream issue](https://github.com/prisma/orm/issues/30925).
 
-Set `DATABASE_URL` to the application service account. Start with schema
-usage, reads on tables and views used by the application, session insert and
-delete, usage on the session identity sequence, and column-level updates on
-`tblusers.display_name` and `tblusers.updated_at` for profile changes. Keep
-database ownership and schema management with separate roles. Verify
-deployment privileges against each feature's queries.
+Set `DATABASE_URL` to a dedicated application login. The [application grants](../../prisma/sql/application-role.sql)
+cover the tables, mutable columns, sequences, and routines used by the runtime.
+The schema owner applies these grants after the schema is ready. Each schema
+owner running future migrations must review grants for new objects.
+See the [credential cutover](deployment.md#production-database-credential-cutover)
+for provisioning, checks, and rollback.
+
+A stolen runtime credential can read all rows on granted tables, including
+Customer and Staff data, password hashes, booking and payment records, and
+private proof images. It can perform the granted application writes directly,
+including changing credentials, assigning application roles, updating booking
+and payment statuses, and inserting audit rows. PostgreSQL login restrictions
+and application ownership checks are separate boundaries.
 
 Walk-in booking uses the existing reservation, payment, proof, status-history,
 and audit grants. The application role also needs SELECT and INSERT on the
