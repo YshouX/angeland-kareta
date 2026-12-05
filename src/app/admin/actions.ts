@@ -2,23 +2,9 @@
 
 import { redirect } from 'next/navigation'
 import { revalidatePath } from 'next/cache'
-import { activeAdministrator, createAdminSession, requireAdministrator, revokeAdminSession, verifyAdminCredentials } from '@/lib/admin/auth'
+import { activeAdministrator, requireAdministrator, revokeAdminSession } from '@/lib/admin/auth'
 import { adminDatabase } from '@/lib/admin/database'
 import { revokeStaffSession } from '@/lib/admin/staff-cookie'
-
-export async function signInAdministrator(email: string, password: string) {
-  if (!process.env.DATABASE_URL || !process.env.ADMIN_CREDENTIAL_HASHES) return 'Administrator sign-in has not been configured.'
-  if (typeof email !== 'string' || typeof password !== 'string') return 'Enter a valid email and password.'
-  try {
-    const account = await verifyAdminCredentials(email.trim().toLowerCase(), password)
-    if (!account) return 'Sign-in failed. Check your credentials or try again later.'
-    await createAdminSession(account)
-  } catch (error) {
-    console.error('Administrator sign-in failed', error)
-    return 'Sign-in is temporarily unavailable. Try again later.'
-  }
-  return null
-}
 
 export async function logoutAdministrator() {
   await revokeAdminSession(true)

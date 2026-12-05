@@ -3,7 +3,6 @@ import { promisify } from 'node:util'
 import { cache } from 'react'
 import { cookies } from 'next/headers'
 import { redirect } from 'next/navigation'
-import { clearAttemptWindow, reserveAttemptWindow } from '@/lib/auth-rate-limit'
 import { adminDatabase } from './database'
 import { revokeLoggedSession } from './audit-auth'
 
@@ -13,7 +12,6 @@ const deriveKey = promisify(scrypt)
 const digest = (token: string) => 'reserba-admin:sha256:' + createHash('sha256').update(token).digest('hex')
 const validToken = (token: string | undefined): token is string => !!token && /^[0-9a-f]{64}$/.test(token)
 const provider = 'reserba-credentials'
-const signInScope = 'administrator-login'
 type Identity = { id: string; name: string; email: string }
 
 // Match angeland_require_admin. Staff profiles alone do not grant this permission.
@@ -41,8 +39,7 @@ export const requireAdministrator = cache(async () => {
   return administrator
 })
 
-export async function verifyAdminCredentials(email: string, password: string) {
-  if (email.length > 320 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) || !password || password.length > 1024) return
+async function verifyAdminCredentials(email: string, password: string) {
   let hashes: unknown
   try { hashes = JSON.parse(process.env.ADMIN_CREDENTIAL_HASHES ?? '{}') } catch { throw new Error('Invalid Admin credential configuration.') }
   if (!hashes || typeof hashes !== 'object' || Array.isArray(hashes)) throw new Error('Invalid Admin credential configuration.')
@@ -55,16 +52,12 @@ export async function verifyAdminCredentials(email: string, password: string) {
   const account = rows.length === 1 ? rows[0] : undefined
   const configured = account && Object.hasOwn(hashes, account.subject) ? (hashes as Record<string, unknown>)[account.subject] : undefined
   const validHash = typeof configured === 'string' && /^[0-9a-f]{32}:[0-9a-f]{128}$/.test(configured)
-  const key = account && validHash ? account.subject : undefined
-  const expiresAt = key ? await reserveAttemptWindow(signInScope, key, 8, 900) : null
-  const [salt, expected] = expiresAt && validHash ? configured.split(':') : ['00'.repeat(16), '00'.repeat(64)]
+  const [salt, expected] = validHash ? configured.split(':') : ['00'.repeat(16), '00'.repeat(64)]
   const actual = await deriveKey(password, Buffer.from(salt, 'hex'), 64) as Buffer
-  if (!timingSafeEqual(actual, Buffer.from(expected, 'hex')) || !account || !key || !expiresAt) return
-  await clearAttemptWindow(signInScope, key, expiresAt)
-  return account
+  if (timingSafeEqual(actual, Buffer.from(expected, 'hex')) && validHash) return account
 }
 
-export async function createAdminSession(account: { id: string; subject: string }) {
+async function createAdminSession(account: { id: string; subject: string }) {
   const store = await cookies()
   const previous = store.get(sessionCookie)?.value
   const token = randomBytes(32).toString('hex')
@@ -84,6 +77,20 @@ export async function createAdminSession(account: { id: string; subject: string 
   `, [account.id, digest(token), expires, validToken(previous) ? digest(previous) : null, provider, account.subject])
   if (!result.rowCount) throw new Error('Administrator credentials changed before session creation.')
   store.set(sessionCookie, token, { httpOnly: true, secure: process.env.NODE_ENV === 'production', sameSite: 'lax', path: '/', expires })
+}
+
+// The shared password action reserves both attempt budgets before calling this server helper.
+export async function signInAdministrator(email: string, password: string) {
+  if (!process.env.ADMIN_CREDENTIAL_HASHES) return false
+  try {
+    const account = await verifyAdminCredentials(email, password)
+    if (!account) return false
+    await createAdminSession(account)
+    return true
+  } catch (error) {
+    console.error('Administrator sign-in failed', error instanceof Error ? error.name : '')
+    return false
+  }
 }
 
 export async function revokeAdminSession(logout = false) {
