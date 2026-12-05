@@ -1,6 +1,26 @@
 import { expect, test } from '@playwright/test'
 import { expectInsideViewport, expectPageFits, viewports } from './viewport'
 
+test('only sign-in HTML denies framing, including after redirects', async ({ request }) => {
+  for (const path of ['/sign-in', '/sign-in/?error=GoogleUnavailable', '/api/auth/signin']) {
+    const response = await request.get(path)
+    expect(response.status()).toBe(200)
+    expect(new URL(response.url()).pathname).toBe('/sign-in')
+    const headers = response.headers()
+    expect(headers['content-type']).toContain('text/html')
+    expect(headers['content-security-policy']).toBe("frame-ancestors 'none'")
+    expect(headers['x-frame-options']).toBe('DENY')
+  }
+
+  for (const path of ['/', '/sign-up', '/forgot-password']) {
+    const response = await request.get(path)
+    expect(response.status()).toBe(200)
+    const headers = response.headers()
+    expect(headers['content-security-policy'] ?? '').not.toMatch(/frame-ancestors/)
+    expect(headers['x-frame-options']).toBeUndefined()
+  }
+})
+
 for (const viewport of viewports) {
   test.describe(`${viewport.width}px`, () => {
     test.use({ viewport, isMobile: viewport.width < 768, hasTouch: viewport.width < 1280 })

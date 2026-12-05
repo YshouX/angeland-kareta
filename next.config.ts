@@ -4,6 +4,15 @@ import { publicMediaBase } from "./src/lib/public-media-base";
 const media = publicMediaBase();
 
 const nextConfig: NextConfig = {
+  headers() {
+    return [{
+      source: "/sign-in",
+      headers: [
+        { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+        { key: "X-Frame-Options", value: "DENY" },
+      ],
+    }];
+  },
   images: {
     remotePatterns: media?.protocol === "https:" ? [new URL("**", media)] : [],
     maximumRedirects: 0,

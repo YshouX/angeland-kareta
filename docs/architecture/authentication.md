@@ -8,6 +8,9 @@ Google subjects to users and redeem single-use tickets for Customer sessions.
 The other Customer workflows use Prisma with the PostgreSQL adapter. Auth.js
 does not use a Prisma Adapter or store Google access or refresh tokens.
 
+Signed-out `/sign-in` responses send `Content-Security-Policy: frame-ancestors 'none'`
+and `X-Frame-Options: DENY`. Auth.js redirects to the same protected HTML response.
+
 New Google users confirm their prefilled names and provide contact number,
 date of birth, and origin before entering the Customer portal. The portal
 uses initials for its avatar. Returning customers with a complete profile go
