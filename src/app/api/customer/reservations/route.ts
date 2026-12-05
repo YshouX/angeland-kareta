@@ -28,7 +28,8 @@ export async function POST(request: Request) {
     revalidateBookings()
     return Response.json({ id: String(id) }, { status: 201, headers: { 'Cache-Control': 'no-store' } })
   } catch (error) {
-    if (error instanceof BookingInputError || error instanceof PaymentInputError) return Response.json({ error: error.message }, { status: 400 })
+    if (error instanceof BookingInputError) return Response.json({ error: error.message }, { status: error.status })
+    if (error instanceof PaymentInputError) return Response.json({ error: error.message }, { status: 400 })
     console.error('Reservation submission failed', error instanceof Error ? error.name : '')
     return Response.json({ error: 'Your reservation could not be submitted. Try again.' }, { status: 503 })
   }

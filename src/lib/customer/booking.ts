@@ -10,7 +10,14 @@ import { normalizeRate } from './reservation-options'
 import { insertWalletTransfer, readWalletTransfer } from './payment-mutations'
 import { decimalAmount, manualCashSource } from './payment-options'
 
-export class BookingInputError extends Error {}
+export class BookingInputError extends Error {
+  constructor(message: string, readonly status: 400 | 409 | 429 = 400) {
+    super(message)
+  }
+}
+
+const pendingBookingLimit = 3
+const hourlyBookingLimit = 5
 
 const digest = (value: unknown) => createHash('sha256').update(JSON.stringify(value)).digest('hex')
 export const bookingReference = () => 'RES-' + randomUUID().replaceAll('-', '').slice(0, 16).toUpperCase()
@@ -118,6 +125,21 @@ export async function submitBooking(identity: { customerId: string; userId: stri
       select: { id: true },
     })
     if (matching) throw new BookingInputError('You already have a pending reservation for this facility and visit. Open My Reservations to review it.')
+    // The existing customer row lock serializes successful submissions across app instances.
+    // Count committed bookings so a retry, validation error, or rolled-back payment spends no quota.
+    const [usage] = await tx.$queryRaw<{ pending: number; recent: number }[]>`
+      SELECT count(*) FILTER (WHERE reservation_status = 'pending')::int AS pending,
+             count(*) FILTER (WHERE created_at > now() - interval '1 hour')::int AS recent
+      FROM public.tblreservations
+      WHERE customer_id = ${customerId} AND booking_channel = 'online' AND submission_key IS NOT NULL
+        AND (reservation_status = 'pending' OR created_at > now() - interval '1 hour')
+    `
+    if (usage.pending >= pendingBookingLimit) {
+      throw new BookingInputError('You already have ' + pendingBookingLimit + ' reservations awaiting review. Wait until one is reviewed or cancelled before booking again.', 409)
+    }
+    if (usage.recent >= hourlyBookingLimit) {
+      throw new BookingInputError('You can submit up to ' + hourlyBookingLimit + ' reservations per hour. Try again later.', 429)
+    }
     const reservation = await tx.reservation.create({
       data: { referenceCode: bookingReference(), customerId, originLocationId: customer.origin,
         bookedStartAt: window.start, bookedEndAt: window.end, bookingChannel: 'online',
@@ -138,7 +160,7 @@ export async function submitBooking(identity: { customerId: string; userId: stri
         recordId: String(payment.id), details: { reservation_id: String(reservation.id) } },
     ] })
     return reservation.id
-  })
+  }, { isolationLevel: 'ReadCommitted' })
 }
 
 export function initialBookingDate(value: unknown) {

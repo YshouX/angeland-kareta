@@ -38,6 +38,12 @@ Customer Payments destinations.
   in one transaction. The customer-scoped submission key makes retries
   idempotent. The same customer cannot submit a second pending booking for
   the same facility and visit window.
+- A Customer can submit up to five self-service bookings per rolling hour
+  and have up to three pending at once. Leaving Pending frees a slot, and
+  the booking still counts toward the hourly limit until its creation time
+  passes out of the window. Retrying an already accepted submission returns
+  the original booking. The limits apply to Customer self-service bookings
+  with a submission key.
 - Apply [the facility-only booking SQL](../../../prisma/sql/facility-only-booking.sql)
   to existing databases before deploying. It preserves historical guest and
   admission data. Online facility bookings leave Pax and tourist category
