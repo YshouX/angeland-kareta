@@ -26,7 +26,7 @@ import { uploadImagePipeline } from '@/lib/image-upload'
 import { buildBookingQuote } from './booking'
 import { manageCheckout, startCheckout } from './checkout-payments'
 import { customerDb } from './db'
-import { customerCookie, customerPrefix, digest, passwordHash, reserveAttempt } from './identity'
+import { customerCookie, customerPrefix, digest, matchesPassword, passwordHash, reserveAttempt } from './identity'
 import { proofByteLimit } from './payment-options'
 import type { CheckoutConfig } from './paymongo'
 import { reviewPaymentProof } from './payment-mutations'
@@ -38,12 +38,20 @@ const browser = vi.hoisted(() => ({
   cookies: new Map<string, { value: string }>(),
   after: [] as (() => Promise<void>)[],
   checkout: null as CheckoutConfig | null,
+  network: '192.0.2.1',
 }))
-vi.mock('next/headers', () => ({ cookies: async () => ({
+vi.mock('next/headers', () => ({
+  headers: async () => new Headers({ 'x-vercel-forwarded-for': browser.network }),
+  cookies: async () => ({
   get: (name: string) => browser.cookies.get(name),
   set: (name: string, value: string) => browser.cookies.set(name, { value }),
   delete: (name: string) => browser.cookies.delete(name),
-}) }))
+  }),
+}))
+vi.mock('./identity', async importOriginal => {
+  const identity = await importOriginal<typeof import('./identity')>()
+  return { ...identity, matchesPassword: vi.fn(identity.matchesPassword) }
+})
 vi.mock('next/server', async importOriginal => ({
   ...await importOriginal<typeof import('next/server')>(),
   after: (work: () => Promise<void>) => { browser.after.push(work) },
@@ -71,6 +79,7 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
   let root: Client | undefined
   let db: Client | undefined
   let created = false
+  let restrictedRole: string | undefined
   let owner: string
   let other: string
   let admin: string
@@ -88,7 +97,7 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
 
   beforeAll(async () => {
     const settings = parse(await readFile('.env'))
-    const url = new URL(settings.DATABASE_URL)
+    const url = new URL(process.env.TARA_AUDIT_DATABASE_URL ?? settings.DATABASE_URL)
     if (!['localhost', '127.0.0.1', '[::1]'].includes(url.hostname)) throw new Error('The audit requires a local PostgreSQL connection.')
     root = new Client({ connectionString: url.href })
     await root.connect()
@@ -96,6 +105,7 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     created = true
     url.pathname = '/' + dbName
     vi.stubEnv('DATABASE_URL', url.href)
+    vi.stubEnv('VERCEL', '1')
     vi.stubEnv('ADMIN_CREDENTIAL_HASHES', '')
     vi.stubEnv('CUSTOMER_CODE_SECRET', randomBytes(32).toString('hex'))
     vi.stubEnv('CUSTOMER_EMAIL_FROM', 'audit@example.test')
@@ -135,6 +145,20 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     await query("INSERT INTO tblstaff_roles(user_id,role_id) SELECT $1,id FROM tblroles WHERE role_name='administrator'", [admin])
     await query("INSERT INTO tblauth_accounts(user_id,provider,provider_account_id) VALUES ($1,'reserba-credentials','audit-admin')", [admin])
     fixtureFacility = String((await one("SELECT id FROM tblfacilities WHERE name='Amihan Teepee Room'")).id)
+    if (process.env.TARA_AUDIT_RESTRICTED_ROLE === '1') {
+      const role = dbName.replace('server_audit', 'audit_role')
+      const password = randomBytes(32).toString('hex')
+      await root.query(`CREATE ROLE ${role} LOGIN NOINHERIT PASSWORD '${password}'`)
+      restrictedRole = role
+      await query((await readFile('prisma/sql/application-role.sql', 'utf8')).replaceAll('angeland_app', role))
+      // Maintenance still uses the separate connection that owns the schema.
+      await query(await readFile('prisma/sql/customer-notification-reads.sql', 'utf8'))
+      await query('CREATE TABLE public.audit_unrelated (secret text)')
+      await query('CREATE FUNCTION public.audit_unrelated() RETURNS int LANGUAGE sql AS $$SELECT 1$$')
+      url.username = role
+      url.password = password
+      vi.stubEnv('DATABASE_URL', url.href)
+    }
   }, 25_000)
 
   afterAll(async () => {
@@ -144,6 +168,7 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
       await db.end()
     }
     if (created && /^tara_server_audit_[a-f0-9]{12}$/.test(dbName)) await root?.query('DROP DATABASE ' + dbName)
+    if (restrictedRole) await root?.query('DROP ROLE ' + restrictedRole)
     await root?.end()
     vi.unstubAllEnvs()
     vi.unstubAllGlobals()
@@ -163,6 +188,35 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     browser.cookies.set(cookie.name, { value: cookie.value })
   }
 
+  it.skipIf(process.env.TARA_AUDIT_RESTRICTED_ROLE !== '1')('denies owner operations to the application login', async () => {
+    const result = await adminDatabase().query(`SELECT session_user AS role, current_user AS effective,
+      NOT (rolsuper OR rolcreaterole OR rolcreatedb OR rolreplication OR rolbypassrls OR rolinherit) AS restricted,
+      NOT EXISTS (SELECT 1 FROM pg_auth_members WHERE member=r.oid) AS isolated
+      FROM pg_roles r WHERE rolname=current_user`)
+    expect(result.rows).toEqual([{ role: restrictedRole, effective: restrictedRole, restricted: true, isolated: true }])
+    const client = await adminDatabase().connect()
+    try {
+      for (const sql of [
+        'CREATE TABLE public.audit_probe (id int)', 'CREATE TEMP TABLE audit_probe (id int)',
+        'ALTER TABLE public.tblreservations ADD COLUMN audit_probe int',
+        'CREATE ROLE ' + restrictedRole + '_probe',
+        'UPDATE public.tblaudit_logs SET action = action',
+        'SELECT * FROM public.audit_unrelated',
+        'SELECT public.audit_unrelated()',
+      ]) {
+        await client.query('BEGIN')
+        try {
+          await expect(client.query(sql)).rejects.toMatchObject({ code: '42501' })
+        } finally {
+          await client.query('ROLLBACK')
+        }
+      }
+      await expect(client.query('CREATE DATABASE ' + dbName + '_forbidden')).rejects.toMatchObject({ code: '42501' })
+    } finally {
+      client.release()
+    }
+  })
+
   it('enforces a shared SQL boundary and resumes at the expired window', async () => {
     const states = await Promise.all(Array.from({ length: 3 }, () => reserveAttempt('audit-boundary', 'synthetic', 2, 60)))
     expect(states.filter(Boolean)).toHaveLength(2)
@@ -177,15 +231,34 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     const malformed = await signInReserba('invalid email', password, false)
     expect(malformed).toMatchObject({ error: expect.any(String) })
     expect(await count()).toEqual(initial)
-    expect(await one("SELECT count(*)::int AS count FROM tblcustomer_auth_limits WHERE scope='login-email'")).toEqual({ count: 0 })
-    for (let i = 0; i < 11; i++) expect(await reserveAttempt('login-email', ownerEmail, 12, 900)).toBe(true)
-    expect(await signInReserba(' AUDIT-CUSTOMER@example.test ', password, false)).toEqual({ destination: '/customer' })
-    const allowed = await count()
-    expect(allowed.count).toBe(initial.count + 1)
-    expect(await signInReserba(ownerEmail, password, false)).toEqual(malformed)
-    expect(await count()).toEqual(allowed)
-    await query("UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope='login-email'")
-    expect(await signInReserba(ownerEmail, password, false)).toEqual({ destination: '/customer' })
+    expect(await one("SELECT count(*)::int AS count FROM tblcustomer_auth_limits WHERE scope='login-network-email'")).toEqual({ count: 0 })
+    const hashing = vi.mocked(matchesPassword).mockImplementation(async (input, hash) => input === password && Boolean(hash))
+    try {
+      const subject = JSON.stringify([browser.network, ownerEmail])
+      for (let i = 0; i < 11; i++) expect(await reserveAttempt('login-network-email', subject, 12, 900)).toBe(true)
+      expect(await signInReserba(' AUDIT-CUSTOMER@example.test ', password, false)).toEqual({ destination: '/customer' })
+      const allowed = await count()
+      expect(allowed.count).toBe(initial.count + 1)
+      hashing.mockClear()
+      expect(await signInReserba(ownerEmail, password, false)).toEqual(malformed)
+      expect(hashing).not.toHaveBeenCalled()
+      expect(await count()).toEqual(allowed)
+      await query("UPDATE tblcustomer_auth_limits SET attempts=120 WHERE scope='login-network' AND subject_hash=$1",
+        [digest(browser.network)])
+      expect(await signInReserba(staffEmail, password, false)).toEqual(malformed)
+      expect(hashing).not.toHaveBeenCalled()
+      expect(await sendCustomerCode('registration', 'audit-sign-in-isolation@example.test')).toMatchObject({ message: expect.any(String) })
+      await browser.after.shift()!()
+      browser.network = '192.0.2.2'
+      expect(await signInReserba(ownerEmail, password, false)).toEqual({ destination: '/customer' })
+      browser.network = '192.0.2.1'
+      await query("UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE (scope='login-network-email' AND subject_hash=$1) OR (scope='login-network' AND subject_hash=$2)",
+        [digest(subject), digest(browser.network)])
+      expect(await signInReserba(ownerEmail, password, false)).toEqual({ destination: '/customer' })
+    } finally {
+      browser.network = '192.0.2.1'
+      hashing.mockReset()
+    }
   })
 
   it('shares the Administrator attempt budget across app processes and restarts', async () => {
@@ -236,7 +309,8 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
       expect(restarted.results).toEqual([false])
       expect(await count()).toEqual(allowed)
       expect(await counter()).toMatchObject({ attempts: 8, expires_at: locked.expires_at })
-      expect(await one("SELECT 1 FROM tblcustomer_auth_limits WHERE scope='login-email' AND subject_hash=$1", [digest(email)])).toBeUndefined()
+      expect(await one("SELECT 1 FROM tblcustomer_auth_limits WHERE scope='login-network-email' AND subject_hash=$1",
+        [digest(JSON.stringify([browser.network, email]))])).toBeUndefined()
 
       await query('UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope=$1 AND subject_hash=$2', [scope, digest(subject)])
       expect((await runWorker([password])).results).toEqual([true])
@@ -250,7 +324,8 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
 
   it('signs in Staff through the shared password limiter', async () => {
     browser.cookies.clear()
-    for (let i = 0; i < 11; i++) expect(await reserveAttempt('login-email', staffEmail, 12, 900)).toBe(true)
+    const subject = JSON.stringify([browser.network, staffEmail])
+    for (let i = 0; i < 11; i++) expect(await reserveAttempt('login-network-email', subject, 12, 900)).toBe(true)
     expect(await signInReserba(staffEmail, password, false)).toEqual({ destination: '/admin' })
     const sessions = () => one('SELECT count(*)::int AS count FROM tbluser_sessions JOIN tblusers ON user_id=tblusers.id WHERE email=$1', [staffEmail])
     expect(await sessions()).toEqual({ count: 1 })
@@ -258,49 +333,85 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     expect(await sessions()).toEqual({ count: 1 })
   })
 
-  it('keeps reset issuance neutral and enforces cooldown, attempts, expiry and single use', async () => {
+  it('isolates public code quotas by network and action before delivering email', async () => {
+    browser.cookies.clear()
+    const sent = outbound.mock.calls.length
+    browser.network = '192.0.2.3'
+    try {
+      const neutral = await sendCustomerCode('reset', 'audit-unknown@example.test')
+      expect(neutral.message).toMatch(/If this address is eligible/)
+      await browser.after.shift()!()
+      expect(await one("SELECT count(*)::int AS count FROM tblcustomer_auth_limits WHERE scope IN ('code-send-network-email:reset','code-recipient:reset')"))
+        .toEqual({ count: 0 })
+      // Set the SQL window from the audit connection, then read it through the app pool.
+      await query("UPDATE tblcustomer_auth_limits SET attempts=40 WHERE scope='code-request-network:reset' AND subject_hash=$1",
+        [digest(browser.network)])
+      expect((await sendCustomerCode('reset', ownerEmail)).error).toMatch(/Too many code requests/)
+      expect(browser.after).toHaveLength(0)
+      expect(outbound.mock.calls).toHaveLength(sent)
+      expect(await sendCustomerCode('registration', ownerEmail)).toEqual(neutral)
+      await browser.after.shift()!()
+      expect(outbound.mock.calls).toHaveLength(sent)
+      expect(await sendCustomerCode('registration', 'audit-new@example.test')).toEqual(neutral)
+      await browser.after.shift()!()
+      browser.network = '192.0.2.4'
+      expect(await sendCustomerCode('reset', ownerEmail)).toEqual(neutral)
+      await browser.after.shift()!()
+      expect(outbound.mock.calls).toHaveLength(sent + 2)
+    } finally {
+      browser.network = '192.0.2.1'
+    }
+  })
+
+  it('keeps recovery codes isolated across browsers and enforces cooldown, attempts, expiry and single use', async () => {
     browser.cookies.clear()
     const reset = { email: ownerEmail, password: 'Synthetic replacement password', confirmation: 'Synthetic replacement password' }
-    const emailCount = () => outbound.mock.calls.length
-    const attempt = () => one("SELECT attempts FROM tblcustomer_auth_challenges WHERE purpose='reset' AND email=$1", [ownerEmail])
+    const expireCooldown = () => query("UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope='code-cooldown-public:reset'")
+    const attempt = () => one("SELECT attempts FROM tblcustomer_auth_challenges WHERE purpose='reset' AND email=$1 AND browser_hash=$2",
+      [ownerEmail, digest(browser.cookies.get('reserba-customer-reset')!.value)])
     const submitted = await sendCustomerCode('reset', ownerEmail)
-    const unknown = await sendCustomerCode('reset', 'audit-unknown@example.test')
-    expect(unknown).toEqual(submitted)
-    expect(emailCount()).toBe(0)
-    expect(browser.after).toHaveLength(1)
-    // Issue again for the known address after expiry of its cooldown so its browser binding is current.
     await browser.after.shift()!()
-    expect((await sendCustomerCode('reset', ownerEmail)).retryAfter).toBeGreaterThan(0)
-    expect(emailCount()).toBe(1)
-    const resend = async () => {
-      await query("UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope='code-cooldown:reset'")
-      expect(await sendCustomerCode('reset', ownerEmail)).toEqual(submitted)
-      await browser.after.shift()!()
-    }
-    await resend()
     expect(await resetCustomerPassword(reset)).toMatch(/unavailable or expired/)
     const incorrect = code === '00000000' ? '11111111' : '00000000'
     for (let i = 0; i < 5; i++) expect((await confirmCustomerCode('reset', ownerEmail, incorrect)).verified).toBe(false)
     expect(await attempt()).toEqual({ attempts: 5 })
-    expect((await confirmCustomerCode('reset', ownerEmail, code)).error).toMatch(/Too many/)
+    const failed = await confirmCustomerCode('reset', ownerEmail, code)
+    expect(failed).toMatchObject({ verified: false })
     expect(await attempt()).toEqual({ attempts: 5 })
-    await resend()
-    await query("UPDATE tblcustomer_auth_challenges SET expires_at=now() WHERE purpose='reset' AND email=$1", [ownerEmail])
-    expect((await confirmCustomerCode('reset', ownerEmail, code)).error).toMatch(/expired/)
-    await resend()
-    expect(await confirmCustomerCode('reset', ownerEmail, code)).toEqual({ verified: true })
-    expect((await confirmCustomerCode('reset', ownerEmail, code)).error).toMatch(/already been used/)
+    expect((await sendCustomerCode('reset', ownerEmail)).error).toMatch(/Wait a minute/)
+    expect(browser.after).toHaveLength(0)
+    await query("UPDATE tblcustomer_auth_challenges SET attempts=0, expires_at=now() WHERE purpose='reset' AND email=$1 AND browser_hash=$2",
+      [ownerEmail, digest(browser.cookies.get('reserba-customer-reset')!.value)])
+    expect(await confirmCustomerCode('reset', ownerEmail, code)).toEqual(failed)
+    expect(await attempt()).toEqual({ attempts: 0 })
+    await expireCooldown()
+    expect(await sendCustomerCode('reset', ownerEmail)).toEqual(submitted)
+    await browser.after.shift()!()
+    const originalCode = code
+    const originalCookies = new Map(browser.cookies)
+
+    await expireCooldown()
+    browser.cookies.clear()
+    const sent = outbound.mock.calls.length
+    expect(await sendCustomerCode('reset', ownerEmail)).toEqual(submitted)
+    await browser.after.shift()!()
+    expect(outbound.mock.calls).toHaveLength(sent)
+    browser.network = '192.0.2.5'
+    try {
+      expect(await sendCustomerCode('reset', ownerEmail)).toEqual(submitted)
+      await browser.after.shift()!()
+      expect(await confirmCustomerCode('reset', ownerEmail, code)).toEqual({ verified: true })
+    } finally {
+      browser.network = '192.0.2.1'
+    }
+
+    browser.cookies = originalCookies
+    expect(await confirmCustomerCode('reset', ownerEmail, originalCode)).toEqual({ verified: true })
+    expect(await confirmCustomerCode('reset', ownerEmail, originalCode)).toEqual(failed)
     expect(await resetCustomerPassword(reset)).toBeNull()
     expect(await resetCustomerPassword(reset)).toMatch(/unavailable or expired/)
     expect(await signInReserba(ownerEmail, reset.password, false)).toEqual({ destination: '/customer' })
-    expect(emailCount()).toBe(4)
-    await resend()
-    const before = await attempt()
-    await query("UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope='code-cooldown:reset'")
-    expect((await sendCustomerCode('reset', ownerEmail)).error).toMatch(/Too many code requests/)
-    expect(browser.after).toHaveLength(0)
-    expect(await attempt()).toEqual(before)
-    expect(emailCount()).toBe(5)
+    expect(await one("SELECT 1 FROM tblcustomer_auth_challenges WHERE purpose='reset' AND email=$1", [ownerEmail])).toBeUndefined()
   })
 
   it('issues a registration code and rejects an immediate resend or a wrong browser', async () => {
@@ -308,6 +419,7 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     const email = 'audit-registration@example.test'
     const count = outbound.mock.calls.length
     expect((await sendCustomerCode('registration', email)).message).toBeDefined()
+    await browser.after.shift()!()
     expect((await sendCustomerCode('registration', email)).error).toMatch(/Wait a minute/)
     const original = new Map(browser.cookies)
     browser.cookies.clear()
@@ -347,9 +459,16 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     expect(await snapshot()).toEqual(before)
   })
 
+  async function bookingCustomer(email: string) {
+    const { id } = await one("INSERT INTO tblusers(email,display_name,email_verified) VALUES ($1,'Booking audit',true) RETURNING id", [email])
+    await query("INSERT INTO tblcustomers(user_id,first_name,last_name,origin_location_id) SELECT $1,'Synthetic','Booking Audit',min(id) FROM tbllocations", [id])
+    return String(id)
+  }
+
   const post = (path: string, data: FormData) => new Request(origin + path, { method: 'POST', headers: { origin }, body: data })
 
   it('settles only a signed, matching PayMongo sandbox checkout for the configured owner', async () => {
+    const owner = await bookingCustomer('audit-paymongo-checkout@example.test')
     await authenticate(owner)
     const guest = await one('SELECT id, origin_location_id FROM tblcustomers WHERE user_id=$1', [owner])
     const otherGuest = await one('SELECT id FROM tblcustomers WHERE user_id=$1', [other])
@@ -547,6 +666,7 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
   }, 15_000)
 
   it('rejects invalid and stale reservations atomically and handles a concurrent retry once', async () => {
+    const owner = await bookingCustomer('audit-booking-validation@example.test')
     await authenticate(owner)
     const initial = await snapshot()
     const calls = outbound.mock.calls.length
@@ -624,7 +744,8 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     const viewForReview = () => readProof(new Request(origin + route + '?review=1'), { params: Promise.resolve({ paymentId }) })
     expect((await viewForReview()).status).toBe(401)
     browser.cookies.clear()
-    await query("UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope='login-email' AND subject_hash=$1", [digest(staffEmail)])
+    await query("UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope='login-network-email' AND subject_hash=$1",
+      [digest(JSON.stringify([browser.network, staffEmail]))])
     expect(await signInReserba(staffEmail, password, false)).toEqual({ destination: '/admin' })
     expect((await viewForReview()).status).toBe(404)
     vi.stubEnv('ADMIN_CREDENTIAL_HASHES', JSON.stringify({ 'audit-admin': await passwordHash(password) }))
@@ -646,6 +767,77 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     expect(rollback.status).toBe(400)
     expect((await rollback.json()).error).toMatch(/already been submitted/)
     expect(await snapshot()).toEqual(beforeRetry)
+    expect(outbound.mock.calls).toHaveLength(calls)
+  }, 15_000)
+
+  it('limits new self-service bookings per account without changing retries or availability', async () => {
+    const limited = await bookingCustomer('audit-booking-limit@example.test')
+    const second = await bookingCustomer('audit-booking-limit-other@example.test')
+    const submit = (data: FormData) => submitReservation(post('/api/customer/reservations', data))
+    const calls = outbound.mock.calls.length
+    await authenticate(limited)
+    const firstForm = await bookingForm(70)
+    const first = await submit(firstForm)
+    expect(first.status).toBe(201)
+    const { id } = await first.json()
+    const beforeRace = await snapshot()
+    const inFlight = await Promise.all([71, 72, 73].map(bookingForm))
+    const replies = await Promise.all(inFlight.map(submit))
+    expect(replies.map(reply => reply.status).sort()).toEqual([201, 201, 409])
+    expect(await replies.find(reply => reply.status === 409)!.json()).toMatchObject({
+      error: expect.stringMatching(/wait.*reviewed/i),
+    })
+    const atCap = await snapshot()
+    expect(atCap).toEqual({
+      ...beforeRace, bookings: beforeRace.bookings + 2, items: beforeRace.items + 2, payments: beforeRace.payments + 2,
+    })
+    expect(await one(`SELECT count(*)::int AS count FROM tblpayments p JOIN tblreservations r ON r.id=p.reservation_id
+      JOIN tblcustomers c ON c.id=r.customer_id WHERE c.user_id=$1 AND p.payment_method='cash' AND p.payment_status='pending'`, [limited]))
+      .toEqual({ count: 3 })
+    const retry = await submit(firstForm)
+    expect(retry.status).toBe(201)
+    expect(await retry.json()).toEqual({ id })
+    const duplicate = await submit(await bookingForm(70))
+    expect(duplicate.status).toBe(400)
+    expect(await duplicate.json()).toMatchObject({ error: expect.stringMatching(/already have a pending reservation/i) })
+    expect(await snapshot()).toEqual(atCap)
+
+    // A pending booking still leaves the visit bookable for a different account.
+    await authenticate(second)
+    expect((await submit(await bookingForm(70))).status).toBe(201)
+    await authenticate(limited)
+    expect((await submit(await bookingForm(74))).status).toBe(409)
+
+    const reviewOldest = () => query(`UPDATE tblreservations SET reservation_status='rejected' WHERE id = (
+      SELECT r.id FROM tblreservations r JOIN tblcustomers c ON c.id=r.customer_id
+      WHERE c.user_id=$1 AND r.reservation_status='pending' ORDER BY r.created_at, r.id LIMIT 1)`, [limited])
+    await reviewOldest()
+    expect((await submit(await bookingForm(74))).status).toBe(201)
+    await reviewOldest()
+    await reviewOldest()
+    const beforeHourlyRace = await snapshot()
+    const attempts = await Promise.all([75, 76].map(bookingForm))
+    const outcomes = await Promise.all(attempts.map(submit))
+    expect(outcomes.map(reply => reply.status).sort()).toEqual([201, 429])
+    const rejected = outcomes.findIndex(reply => reply.status === 429)
+    expect(await outcomes[rejected].json()).toMatchObject({ error: expect.stringMatching(/try again later/i) })
+    const atHourlyLimit = await snapshot()
+    expect(atHourlyLimit).toEqual({
+      ...beforeHourlyRace, bookings: beforeHourlyRace.bookings + 1,
+      items: beforeHourlyRace.items + 1, payments: beforeHourlyRace.payments + 1,
+    })
+    const sixth = attempts[rejected]
+    expect((await submit(sixth)).status).toBe(429)
+    expect(await snapshot()).toEqual(atHourlyLimit)
+
+    await query("UPDATE tblreservations SET created_at=now()-interval '61 minutes' WHERE id=$1", [id])
+    expect((await submit(sixth)).status).toBe(201)
+    // A pending reservation needs a status change to free a slot, even later in the day.
+    await query(`UPDATE tblreservations SET created_at=now()-interval '61 minutes'
+      WHERE customer_id=(SELECT id FROM tblcustomers WHERE user_id=$1)`, [limited])
+    const afterWindow = await snapshot()
+    expect((await submit(await bookingForm(77))).status).toBe(409)
+    expect(await snapshot()).toEqual(afterWindow)
     expect(outbound.mock.calls).toHaveLength(calls)
   }, 15_000)
 

@@ -115,7 +115,33 @@ Analytics & Reports in the working tree.
   verify webhook delivery in Test Events if simulation is unavailable. See
   [PayMongo Preview setup](../modules/customer/payments.md#paymongo-qr-ph).
 
+## Production database credential cutover prepared
+
+- The active local checkout uses the restricted `angeland_workspace` login
+  for `angeland_dev`. Before cutover, the base workspace setting connected
+  to Neon QA as `neondb_owner`, and its local override used `postgres`.
+- Disposable PostgreSQL verified the application grants with a separate login.
+  The Neon maintenance connection to `angeland_demo` verified as
+  `neondb_owner`. Vercel Production's effective role is unverified.
+- The [production credential cutover](../architecture/deployment.md#production-database-credential-cutover)
+  records staged rollout, rollback, and owner credential rotation. Next,
+  validate the new role on an isolated Neon branch.
+
 ## Completed
+
+- The `/sign-in` framing fix is in the working tree on `main` (`941e9aa`).
+  A local production build passed 18 Playwright checks. Chrome blocked
+  same-origin and cross-origin frames, completed Customer password sign-in,
+  and verified the Google redirect and cancellation. Google account consent
+  and hosted verification remain pending. Verify the final HTML headers on
+  the next Vercel Preview. See [authentication](../architecture/authentication.md).
+
+- Customer self-service booking now permits five accepted submissions per
+  rolling hour and three pending bookings per account. The existing
+  PostgreSQL customer lock protects both limits while retaining duplicate
+  handling. The disposable PostgreSQL audit passed 18 checks, including both
+  concurrent limits, payment rollback, Staff walk-ins, and availability.
+  See [the booking rules](../modules/customer/reservations.md#submit-and-confirm-an-online-booking).
 
 - Add and Edit Staff Role share one responsive form and permission review,
   with the existing animated checkmark on success. Edit still offers a
