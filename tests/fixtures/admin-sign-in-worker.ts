@@ -1,4 +1,4 @@
-import { verifyAdminCredentials } from '../../src/lib/admin/auth'
+import { reservePasswordSignInAttempt } from '../../src/lib/auth-rate-limit'
 import { adminDatabase } from '../../src/lib/admin/database'
 
 async function run() {
@@ -9,10 +9,13 @@ async function run() {
   }
 
   const email = 'audit-admin@example.test'
-  const passwords: string[] = JSON.parse(process.env.TARA_AUDIT_PASSWORDS ?? '[]')
+  const network = process.env.TARA_AUDIT_NETWORK ?? ''
+  const attempts = Number(process.env.TARA_AUDIT_ATTEMPTS ?? '0')
   const results = []
   try {
-    for (const password of passwords) results.push(Boolean(await verifyAdminCredentials(email, password)))
+    for (let attempt = 0; attempt < attempts; attempt++) {
+      results.push(await reservePasswordSignInAttempt(network, email))
+    }
     process.stdout.write(JSON.stringify({ pid: process.pid, results }))
   } finally {
     await adminDatabase().end()

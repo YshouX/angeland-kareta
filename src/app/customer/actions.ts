@@ -4,11 +4,11 @@ import { redirect } from 'next/navigation'
 import { cookies } from 'next/headers'
 import { adminDatabase as database } from '@/lib/admin/database'
 import { authCallerNetwork } from '@/lib/auth-caller'
+import { reservePasswordSignInAttempt } from '@/lib/auth-rate-limit'
 import { recordAuthActivity, recordFailedSignIn } from '@/lib/admin/audit-auth'
 import { signInStaff } from '@/lib/admin/staff-auth'
 import { revokeStaffSession } from '@/lib/admin/staff-cookie'
-import { revokeAdminSession } from '@/lib/admin/auth'
-import { signInAdministrator } from '@/app/admin/actions'
+import { revokeAdminSession, signInAdministrator } from '@/lib/admin/auth'
 import { transaction } from '@/lib/customer/db'
 import { consumeVerifiedEmail, requestEmailCode, verifyEmailCode } from '@/lib/customer/challenge'
 import {
@@ -87,9 +87,8 @@ export async function signInReserba(emailInput: string, password: string, rememb
   if (!process.env.DATABASE_URL) return { error: 'Sign-in is currently unavailable.' }
   try {
     const network = await authCallerNetwork()
-    if (!network || !await reserveAttempt('login-network', network, 120, 900) ||
-        !await reserveAttempt('login-network-email', JSON.stringify([network, email]), 12, 900)) return { error: invalidCredentials }
-    if (process.env.ADMIN_CREDENTIAL_HASHES && await signInAdministrator(email, password) === null) {
+    if (!network || !await reservePasswordSignInAttempt(network, email)) return { error: invalidCredentials }
+    if (await signInAdministrator(email, password)) {
       await revokeCustomerSession()
       await revokeStaffSession()
       return { destination: '/admin' }

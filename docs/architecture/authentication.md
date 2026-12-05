@@ -103,8 +103,10 @@ and [Google OAuth client setup](https://developers.google.com/identity/protocols
 
 ### Public password recovery
 
-Customer and Staff password sign-in allows 120 requests per caller network and
-12 per network and normalized email in 15 minutes. Public reset and registration
+Customer, Staff, and Administrator password sign-in allows 120 requests per
+caller network and 12 per network and normalized email in 15 minutes. The
+shared server action reserves both limits before looking up credentials or
+hashing passwords. Public reset and registration
 each allow 40 code requests per network in 15 minutes, plus a 60-second cooldown
 per network and email. After checking eligibility, each action allows two sends
 per network and email and five sends per recipient per hour. The network-wide
@@ -143,12 +145,11 @@ Store credential hashes in the deployment secret `ADMIN_CREDENTIAL_HASHES`,
 a JSON object keyed by the provider account ID. Generate a hash in an
 isolated shell by setting `ADMIN_BOOTSTRAP_PASSWORD` and running
 `node scripts/hash-admin-password.mjs`. Clear the bootstrap password when
-finished. Administrator sign-in allows eight attempts per credential in a
-15-minute window and clears that credential's window after successful password
-verification. The `administrator-login` scope in `tblcustomer_auth_limits`
-shares the budget across app instances and restarts while keeping it separate
-from Customer and Staff sign-in. The application database role needs SELECT,
-INSERT, UPDATE, and DELETE on the existing rate-limit table.
+finished. Administrator password verification runs inside the shared sign-in
+flow after both PostgreSQL limits have been reserved. Each caller network has
+its own allowance, including for the same Administrator email. Failed and
+throttled requests use the generic sign-in error. The existing rate-limit table
+supports this change without a schema migration.
 
 If migrating the earlier provisional Admin implementation, link authorized
 operators to verified target users and transfer their scrypt hashes to the

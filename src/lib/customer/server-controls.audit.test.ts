@@ -1,5 +1,5 @@
 import { execFile } from 'node:child_process'
-import { createHmac, randomBytes, randomUUID } from 'node:crypto'
+import { createHmac, randomBytes, randomUUID, scrypt } from 'node:crypto'
 import { readFile } from 'node:fs/promises'
 import { promisify } from 'node:util'
 import { parse } from 'dotenv'
@@ -11,7 +11,6 @@ import { GET as readProof } from '@/app/api/customer/payments/[paymentId]/proof/
 import { POST as submitReservation } from '@/app/api/customer/reservations/route'
 import { POST as payMongoWebhook } from '@/app/api/paymongo/webhook/route'
 import { confirmCustomerCode, resetCustomerPassword, sendCustomerCode, signInReserba } from '@/app/customer/actions'
-import { signInAdministrator } from '@/app/admin/actions'
 import { changeCustomerStatus } from '@/app/admin/customers/actions'
 import { recordAdditionalCash, resolvePaymentProof } from '@/app/admin/payment-reviews/actions'
 import { reviewReservationRequest } from '@/app/admin/reservation-requests/actions'
@@ -40,6 +39,10 @@ const browser = vi.hoisted(() => ({
   checkout: null as CheckoutConfig | null,
   network: '192.0.2.1',
 }))
+vi.mock('node:crypto', async importOriginal => {
+  const crypto = await importOriginal<typeof import('node:crypto')>()
+  return { ...crypto, scrypt: vi.fn(crypto.scrypt) }
+})
 vi.mock('next/headers', () => ({
   headers: async () => new Headers({ 'x-vercel-forwarded-for': browser.network }),
   cookies: async () => ({
@@ -261,66 +264,78 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     }
   })
 
-  it('shares the Administrator attempt budget across app processes and restarts', async () => {
-    const scope = 'administrator-login'
-    const subject = 'audit-admin'
+  it('shares the network and email sign-in budget across app processes and restarts', async () => {
+    const network = '192.0.2.22'
     const email = 'audit-admin@example.test'
+    const scope = 'login-network-email'
+    const subject = digest(JSON.stringify([network, email]))
     const counter = () => one(`SELECT attempts, expires_at
-      FROM tblcustomer_auth_limits WHERE scope=$1 AND subject_hash=$2`, [scope, digest(subject)])
+      FROM tblcustomer_auth_limits WHERE scope=$1 AND subject_hash=$2`, [scope, subject])
     const databaseTime = async (): Promise<number> => (await one('SELECT now() AS time')).time.getTime()
-    const runWorker = async (passwords: string[]) => {
+    const runWorker = async (attempts: number) => {
       const { stdout } = await promisify(execFile)(process.execPath, ['--import=tsx', 'tests/fixtures/admin-sign-in-worker.ts'], {
-        env: { ...process.env, TARA_AUDIT_PASSWORDS: JSON.stringify(passwords) },
+        env: { ...process.env, TARA_AUDIT_ATTEMPTS: String(attempts), TARA_AUDIT_NETWORK: network },
         timeout: 15_000,
       })
       return JSON.parse(stdout) as { pid: number; results: boolean[] }
     }
-    vi.stubEnv('ADMIN_CREDENTIAL_HASHES', JSON.stringify({ [subject]: await passwordHash(password) }))
-    const count = () => one("SELECT count(*)::int AS count FROM tbluser_sessions WHERE user_id=$1", [admin])
+    const start = await databaseTime()
+    const [first, second] = await Promise.all([runWorker(6), runWorker(7)])
+    const end = await databaseTime()
+    expect(first.pid).not.toBe(second.pid)
+    expect([...first.results, ...second.results].sort()).toEqual([false, ...Array<boolean>(12).fill(true)])
+    const locked = await counter()
+    expect(locked).toMatchObject({ attempts: 12 })
+    expect(locked.expires_at.getTime()).toBeGreaterThanOrEqual(start + 900_000)
+    expect(locked.expires_at.getTime()).toBeLessThanOrEqual(end + 900_000)
+
+    const restarted = await runWorker(1)
+    expect([first.pid, second.pid]).not.toContain(restarted.pid)
+    expect(restarted.results).toEqual([false])
+    expect(await counter()).toEqual(locked)
+
+    await query('UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope=$1 AND subject_hash=$2', [scope, subject])
+    expect((await runWorker(1)).results).toEqual([true])
+    expect(await counter()).toMatchObject({ attempts: 1 })
+  }, 30_000)
+
+  it('throttles Administrator sign-in before hashing and preserves access from another network', async () => {
+    const email = 'audit-admin@example.test'
+    const network = '192.0.2.20'
+    const otherNetwork = '198.51.100.20'
+    const originalNetwork = browser.network
+    const invalid = { error: 'Sign-in failed. Check your credentials or try again later.' }
+    const hashing = vi.mocked(scrypt)
+    vi.stubEnv('ADMIN_CREDENTIAL_HASHES', JSON.stringify({ 'audit-admin': await passwordHash(password) }))
+    browser.cookies.clear()
+    browser.network = network
     try {
-      const [first, second] = await Promise.all([
-        runWorker(Array<string>(4).fill('incorrect')),
-        runWorker(Array<string>(3).fill('incorrect')),
-      ])
-      expect(first.pid).not.toBe(second.pid)
-      expect(first.results).toEqual([false, false, false, false])
-      expect(second.results).toEqual([false, false, false])
-      expect(await counter()).toMatchObject({ attempts: 7 })
-      expect(await count()).toEqual({ count: 0 })
+      for (let attempt = 0; attempt < 12; attempt++) {
+        expect(await signInReserba(email, 'incorrect', false)).toEqual(invalid)
+      }
+      hashing.mockClear()
+      expect(await signInReserba(email, password, false)).toEqual(invalid)
+      expect(hashing).not.toHaveBeenCalled()
 
-      expect(await signInAdministrator(email, password)).toBeNull()
-      expect(await counter()).toBeUndefined()
-      const allowed = await count()
-      expect(allowed).toEqual({ count: 1 })
+      browser.network = otherNetwork
+      expect(await signInReserba(email, password, false)).toEqual({ destination: '/admin' })
+      expect(hashing).toHaveBeenCalledTimes(1)
+      expect(browser.cookies.has('reserba-admin-session')).toBe(true)
+      expect(await signInReserba('unknown-admin@example.test', 'incorrect', false)).toEqual(invalid)
 
-      const start = await databaseTime()
-      const lockedWorkers = await Promise.all([
-        runWorker(Array<string>(4).fill('incorrect')),
-        runWorker(Array<string>(4).fill('incorrect')),
-      ])
-      const end = await databaseTime()
-      const locked = await counter()
-      expect(locked).toMatchObject({ attempts: 8 })
-      expect(locked.expires_at.getTime()).toBeGreaterThanOrEqual(start + 900_000)
-      expect(locked.expires_at.getTime()).toBeLessThanOrEqual(end + 900_000)
-      expect(await signInAdministrator(email, password)).toMatch(/Sign-in failed/)
-      const restarted = await runWorker([password])
-      expect(lockedWorkers.map(({ pid }) => pid)).not.toContain(restarted.pid)
-      expect(restarted.results).toEqual([false])
-      expect(await count()).toEqual(allowed)
-      expect(await counter()).toMatchObject({ attempts: 8, expires_at: locked.expires_at })
-      expect(await one("SELECT 1 FROM tblcustomer_auth_limits WHERE scope='login-network-email' AND subject_hash=$1",
-        [digest(JSON.stringify([browser.network, email]))])).toBeUndefined()
-
-      await query('UPDATE tblcustomer_auth_limits SET expires_at=now() WHERE scope=$1 AND subject_hash=$2', [scope, digest(subject)])
-      expect((await runWorker([password])).results).toEqual([true])
-      expect(await signInAdministrator(email, password)).toBeNull()
-      expect(await count()).toEqual(allowed)
-      expect(await counter()).toBeUndefined()
+      browser.network = network
+      hashing.mockClear()
+      expect(await signInReserba(email, password, false)).toEqual(invalid)
+      expect(hashing).not.toHaveBeenCalled()
+      await query("UPDATE tblcustomer_auth_limits SET attempts=120 WHERE scope='login-network' AND subject_hash=$1", [digest(network)])
+      expect(await signInReserba('unknown-admin@example.test', 'incorrect', false)).toEqual(invalid)
+      expect(hashing).not.toHaveBeenCalled()
     } finally {
+      browser.network = originalNetwork
+      browser.cookies.clear()
       vi.stubEnv('ADMIN_CREDENTIAL_HASHES', '')
     }
-  }, 30_000)
+  })
 
   it('signs in Staff through the shared password limiter', async () => {
     browser.cookies.clear()
@@ -749,7 +764,7 @@ describe.skipIf(process.env.TARA_SERVER_AUDIT !== '1')('server controls on dispo
     expect(await signInReserba(staffEmail, password, false)).toEqual({ destination: '/admin' })
     expect((await viewForReview()).status).toBe(404)
     vi.stubEnv('ADMIN_CREDENTIAL_HASHES', JSON.stringify({ 'audit-admin': await passwordHash(password) }))
-    expect(await signInAdministrator('audit-admin@example.test', password)).toBeNull()
+    expect(await signInReserba('audit-admin@example.test', password, false)).toEqual({ destination: '/admin' })
     expect((await viewForReview()).status).toBe(200)
     vi.stubEnv('ADMIN_CREDENTIAL_HASHES', '')
     expect(await reviewPaymentProof(BigInt(other), BigInt(paymentId), 'approve', '').then(() => false, () => true)).toBe(true)
